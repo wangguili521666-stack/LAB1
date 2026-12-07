@@ -39,6 +39,25 @@ async function loadSeat(connection, seatId, lock = false) {
   return seat(rows[0])
 }
 
+// Called after locking the parent classroom. Include retired seats to avoid recycling their labels.
+async function nextSeatNumber(connection, classroomId) {
+  const [rows] = await connection.query(
+    'SELECT seat_number FROM seats WHERE classroom_id=? ORDER BY id DESC FOR UPDATE', [classroomId])
+  const series = /^(.*?)([0-9]+)$/u
+  const numbers = rows.map(row => series.exec(row.seat_number)).filter(Boolean)
+  if (!numbers.length) return 'A01'
+
+  const [, prefix, digits] = numbers[0]
+  const compare = new Intl.Collator('en', { sensitivity: 'base' })
+  let highest = 0n
+  for (const [, otherPrefix, value] of numbers) {
+    if (compare.compare(prefix, otherPrefix) === 0 && BigInt(value) > highest) highest = BigInt(value)
+  }
+  const label = prefix + String(highest + 1n).padStart(digits.length, '0')
+  if ([...label].length > 20) throw new ApiError(409, 'INVALID_STATE', '当前编号已达长度上限，请先编辑座位编号以开始新序列')
+  return label
+}
+
 async function insertedId(connection) {
   // insertId 在部分驱动路径上可能为 JS Number，不能再转字符串补救已丢失的精度。
   const [[row]] = await connection.query('SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id')
@@ -131,8 +150,9 @@ export function createResourceService(pool) {
       return transaction(pool, async connection => {
         const parent = await loadClassroom(connection, data.classroom_id, true)
         requireCollege(identity, parent.college_id)
+        const number = data.seat_number ?? await nextSeatNumber(connection, data.classroom_id)
         await connection.query('INSERT INTO seats (classroom_id, seat_number, socket_type, status) VALUES (?, ?, ?, ?)',
-          [data.classroom_id, data.seat_number, data.socket_type, data.status])
+          [data.classroom_id, number, data.socket_type, data.status])
         const seatId = await insertedId(connection)
         await enqueueAudit(connection, auditPayload(context, 'SUCCESS', seatId))
         return loadSeat(connection, seatId)

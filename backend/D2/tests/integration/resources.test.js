@@ -359,3 +359,19 @@ test('资源删除遵守学院边界并同步移除座位入口', async () => {
   for (const target of [path, second, path+'/seats']) assert.equal((await request(target)).status,404)
   assert.equal((await request(path,{method:'DELETE',token:'own'})).status,404)
 })
+
+test('一键增加座位按教室顺延且并发不重号', async () => {
+  const room = await createRoom({room_number:'AUTO',college_id:'1'})
+  const add = (number,token='own') => request('/api/d2/seats',{method:'POST',token,
+    body:{classroom_id:room.id,socket_type:'NONE',...(number ? {seat_number:number} : {})}})
+  assert.equal((await add(null,'other')).status,403)
+  assert.equal((await add()).data.seat_number,'A01')
+  assert.equal((await add('B009')).status,201)
+  assert.equal((await add('B002')).status,201)
+  const results = await Promise.all(Array.from({length:5},()=>add()))
+  assert.ok(results.every(r=>r.status===201))
+  assert.deepEqual(results.map(r=>r.data.seat_number).sort(),['B010','B011','B012','B013','B014'])
+  const last=results.find(r=>r.data.seat_number==='B014')
+  assert.equal((await request('/api/d2/seats/'+last.data.id,{method:'DELETE',token:'own'})).status,200)
+  assert.equal((await add()).data.seat_number,'B015')
+})

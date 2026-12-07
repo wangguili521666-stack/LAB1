@@ -1,4 +1,5 @@
 <script setup>
+import ClassroomPicker from '../components/ClassroomPicker.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { request } from '../utils/request.js'
 import { useTask } from '../composables/useTask.js'
@@ -21,8 +22,8 @@ const purposes = ref({})
 const comments = ref({})
 const filters = ref({
   collegeId: '',
-  building: '',
   roomNumber: '',
+  classroomId: '',
   minCapacity: '',
   start: defaultStart(),
   end: defaultEnd(),
@@ -78,7 +79,7 @@ async function search() {
       end_time: toISO(filters.value.end),
     })
     if (filters.value.collegeId.trim()) params.set('college_id', filters.value.collegeId.trim())
-    if (filters.value.building.trim()) params.set('building', filters.value.building.trim())
+    if (filters.value.classroomId) params.set('classroom_id', filters.value.classroomId)
     if (filters.value.roomNumber.trim()) params.set('room_number', filters.value.roomNumber.trim())
     if (filters.value.minCapacity !== '') params.set('min_capacity', String(filters.value.minCapacity))
     rooms.value = await request(`/api/m2/classrooms?${params}`)
@@ -157,7 +158,7 @@ async function decide(id, decision) {
 
 onMounted(async () => {
   await loadProfile()
-  await loadMine()
+  if (canApply.value) await loadMine()
   await loadPending()
 })
 </script>
@@ -167,18 +168,18 @@ onMounted(async () => {
     <div class="page-heading">
       <div>
         <p class="eyebrow">CLASSROOMS</p>
-        <h1>教室申请</h1>
+        <h1>{{ canApprove && !canApply ? '教室审批' : '教室申请' }}</h1>
         <p class="muted">查询可整间预约的教室，提交后由教室管理员和系统管理员依次审批。</p>
       </div>
       <span class="page-stamp">两级审批 · 超时自动拒绝</span>
     </div>
 
-    <section class="panel">
+    <section v-if="canApply" class="panel">
       <h2>查询教室</h2>
       <div class="form-grid">
         <label>学院 ID<small>选填</small><input v-model="filters.collegeId" inputmode="numeric" /></label>
-        <label>教学楼<small>选填</small><input v-model="filters.building" maxlength="100" /></label>
-        <label>教室编号<small>选填</small><input v-model="filters.roomNumber" maxlength="30" /></label>
+        <ClassroomPicker input-id="m2-classroom" v-model="filters.classroomId" whole-only />
+        <label>房间号<small>选填</small><input v-model="filters.roomNumber" maxlength="30" /></label>
         <label>最少容量<small>选填</small><input v-model="filters.minCapacity" type="number" min="0" /></label>
         <label>开始时间<input v-model="filters.start" type="datetime-local" required /></label>
         <label>结束时间<input v-model="filters.end" type="datetime-local" required /></label>
@@ -187,7 +188,6 @@ onMounted(async () => {
         {{ searchTask.pending ? '查询中…' : '查询可预约教室' }}
       </button>
       <Feedback :error="searchTask.error" :success="searchTask.success" />
-      <p v-if="profile && !canApply" class="muted hint">当前账号不能提交整教室申请。老师和系统管理员可以申请。</p>
       <p v-if="!searchTask.pending && !searchTask.error && rooms.length === 0" class="muted hint">尚未查询，或这个时间段没有符合条件的教室。</p>
       <article v-for="room in rooms" :key="room.classroom_id" class="record">
         <div>
@@ -211,7 +211,7 @@ onMounted(async () => {
       <Feedback :error="applyTask.error" :success="applyTask.success" />
     </section>
 
-    <section class="panel">
+    <section v-if="canApply" class="panel">
       <div class="section-row">
         <h2>我的申请</h2>
         <button class="button subtle" :disabled="mineTask.pending" @click="loadMine">刷新</button>

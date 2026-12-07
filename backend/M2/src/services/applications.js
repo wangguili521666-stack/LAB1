@@ -91,10 +91,23 @@ export async function searchClassrooms(query) {
     filters.min_capacity = capacity
   }
 
-  const [rooms, availability] = await Promise.all([
-    d2.listClassrooms(filters),
-    d2.searchAvailability({ startTime: toIso(start), endTime: toIso(end), filters }),
-  ])
+  const classroomId = optionalId(query.classroom_id, '教室')
+  let rooms, availability
+  if (classroomId) {
+    const room = await d2.getClassroom(classroomId)
+    if (room.status !== 'AVAILABLE' || !isWholeBookable(room) ||
+        (collegeId && collegeIdOf(room) !== collegeId) ||
+        (filters.building && room.building !== filters.building) ||
+        (filters.room_number && room.room_number !== filters.room_number) ||
+        (filters.min_capacity && room.capacity < filters.min_capacity)) return []
+    rooms = [room]
+    availability = [await d2.checkClassroom(classroomId, toIso(start), toIso(end))]
+  } else {
+    [rooms, availability] = await Promise.all([
+      d2.listClassrooms(filters),
+      d2.searchAvailability({ startTime: toIso(start), endTime: toIso(end), filters }),
+    ])
+  }
   const availableIds = new Map()
   for (const item of Array.isArray(availability) ? availability : []) {
     availableIds.set(String(item.resource_id), Boolean(item.available))

@@ -1,8 +1,10 @@
 <script setup>
-import { watch, ref, computed } from 'vue'
+import { watch, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { isAuthenticated, request } from './utils/request.js'
+import { isAuthenticated, getToken } from './utils/request.js'
 import AppIcon from './components/AppIcon.vue'
+import { canVisit, homeFor, canBookSeat } from './utils/pageAccess.js'
+import { navigationUser, refreshNavigationUser } from './utils/navigationIdentity.js'
 const route = useRoute(),
   router = useRouter()
 const links = [
@@ -16,9 +18,19 @@ const links = [
   { to: '/m3', name: '物业报修', icon: 'repair', note: '一起照顾我们的校园' },
   { to: '/profile', name: '个人中心', icon: 'user', note: '管理你的校园账号' },
 ]
-const identity=ref(null)
-watch(isAuthenticated,async(value)=>{identity.value=null;if(value){try{const u=await request('/api/d1/users/me');if(isAuthenticated())identity.value=u}catch{}}},{immediate:true})
-const visibleLinks=computed(()=>links.filter(l=>l.to==='/resource-admin'?(identity.value?.roles.includes('SYSTEM_ADMIN')||(identity.value?.permissions?.includes('resource:manage')&&identity.value?.college_id)):['/role-admin','/college-admin'].includes(l.to)?identity.value?.roles.includes('SYSTEM_ADMIN'):l.to==='/checkin-screen'?(identity.value?.roles.includes('SYSTEM_ADMIN')||identity.value?.permissions?.includes('checkin:display')):true))
+const visibleLinks = computed(() => links.filter(link => canVisit(navigationUser.value, link.to)).map(link => {
+  if (link.to === '/m1' && !canBookSeat(navigationUser.value)) return {...link,name:'预约管理',note:'预约管理工作台'}
+  if (link.to === '/m2' && !navigationUser.value?.permissions?.includes('classroom:apply') && !navigationUser.value?.roles?.includes('SYSTEM_ADMIN')) return {...link,name:'教室审批',note:'处理待审申请'}
+  return link
+}))
+async function recheck() {
+  if (!getToken() || !route.meta.requiresAuth) return
+  const user = await refreshNavigationUser()
+  if (getToken() && route.path !== '/profile' && !canVisit(user,route.path)) router.replace(homeFor(user))
+}
+onMounted(() => window.addEventListener('focus',recheck))
+onUnmounted(() => window.removeEventListener('focus',recheck))
+watch(getToken,(token,previous) => { if (token && previous) recheck() })
 watch(isAuthenticated, (value) => {
   if (!value && route.meta.requiresAuth)
     router.replace({ path: '/login', query: { redirect: route.fullPath } })
@@ -28,7 +40,7 @@ watch(isAuthenticated, (value) => {
   <a class="skip-link" href="#main">跳转到主要内容</a>
   <div v-if="route.path !== '/login' && !route.meta.kiosk && isAuthenticated()" class="app-shell">
     <aside class="sidebar">
-      <router-link to="/m1" class="brand"
+      <router-link :to="homeFor(navigationUser)" class="brand"
         ><span class="brand-mark"><AppIcon name="campus" /></span
         ><span
           >校园资源<span class="brand-caption">CAMPUS SERVICES</span></span
@@ -55,7 +67,7 @@ watch(isAuthenticated, (value) => {
       <header class="topbar">
         <span
           >服务大厅 <span class="crumb">/</span>
-          <strong>{{ route.meta.title }}</strong></span
+          <strong>{{ visibleLinks.find(link => link.to === route.path)?.name || route.meta.title }}</strong></span
         ><span class="topbar-note">学习 · 连接 · 生活</span>
       </header>
       <main id="main" class="main-content"><router-view /></main>

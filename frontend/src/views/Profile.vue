@@ -204,6 +204,6 @@ onMounted(load)
         </div>
       </section>
     </div>
-    <PersonalRecords v-if="profile" />
+    <PersonalRecords v-if="profile" :user="profile" />
   </div>
 </template>

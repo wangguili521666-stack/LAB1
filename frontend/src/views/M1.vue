@@ -1,4 +1,5 @@
 <script setup>
+import ClassroomPicker from '../components/ClassroomPicker.vue'
 import { ref, watch, nextTick } from "vue";
 import AppIcon from "../components/AppIcon.vue";
 import Feedback from "../components/Feedback.vue";
@@ -8,6 +9,7 @@ import { formatCampusTime, socketLabels } from "../utils/m1.js";
 import PersonalBookings from "../components/m1/PersonalBookings.vue";
 import AdminPanel from "../components/m1/AdminPanel.vue";
 import { useM1Personal } from "../composables/useM1Personal.js";
+defineProps({ personalAccess: {type:Boolean, default:true} })
 let refreshSeats = async () => true;
 const personal = useM1Personal(m1Api, () => refreshSeats());
 const { filters, state, stale, search, select, confirmBooking } = useM1Booking(
@@ -44,6 +46,7 @@ function closeDialog(event) {
 
 <template>
   <div class="m1">
+    <template v-if="personalAccess">
     <header class="m1-heading">
       <div>
         <p class="m1-eyebrow">STUDY SPACE</p>
@@ -87,14 +90,6 @@ function closeDialog(event) {
             />
           </div>
           <div class="m1-field">
-            <label for="m1-building">教学楼 <span>选填</span></label
-            ><input
-              id="m1-building"
-              v-model="filters.building"
-              placeholder="输入教学楼名称"
-            />
-          </div>
-          <div class="m1-field">
             <label for="m1-socket">插座类型</label
             ><select id="m1-socket" v-model="filters.socket_type">
               <option value="">不限插座类型</option>
@@ -108,13 +103,7 @@ function closeDialog(event) {
             </select>
           </div>
           <div class="m1-field">
-            <label for="m1-classroom">教室编号 <span>选填</span></label
-            ><input
-              id="m1-classroom"
-              v-model="filters.classroom_id"
-              inputmode="numeric"
-              placeholder="输入教室编号"
-            />
+            <ClassroomPicker input-id="m1-classroom" v-model="filters.classroom_id" />
           </div>
           <div class="m1-field">
             <label for="m1-college">学院编号 <span>选填</span></label
@@ -233,6 +222,8 @@ function closeDialog(event) {
       </div>
     </section>
     <PersonalBookings :model="personal" />
+    </template>
+    <h1 v-if="!personalAccess">预约管理</h1>
     <AdminPanel />
     <dialog
       ref="dialog"

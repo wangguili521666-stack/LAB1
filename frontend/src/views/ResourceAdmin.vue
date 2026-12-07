@@ -52,7 +52,21 @@ function editRoom(room=null){
   seatDraft.value=null
   roomDraft.value=room ? {...room,equipment:{...room.equipment}} : {building:'',room_number:'',college_id:system.value?null:user.value.college_id,capacity:1,equipment:{projector:false},is_bookable_whole:false,open_time:'08:00',close_time:'22:00'}
 }
-function editSeat(seat=null){roomDraft.value=null;seatDraft.value=seat ? {...seat} : {seat_number:'',socket_type:'NONE'}}
+function editSeat(seat){roomDraft.value=null;seatDraft.value={...seat}}
+async function addSeat() {
+  await run(async () => {
+    const classroom_id = selected.value.id
+    let seat
+    try {
+      seat = await request('/api/d2/seats', {method:'POST', body:{classroom_id, socket_type:'NONE'}})
+    } catch (e) {
+      if (!e.status || e.status >= 500) e.message += '；请刷新座位确认结果后再试。'
+      throw e
+    }
+    seats.value.push(seat)
+    success.value = `已新增座位 ${seat.seat_number}。`
+  })
+}
 const time=value=>value.length===5?value+':00':value
 async function saveRoom(){await run(async()=>{
   const d=roomDraft.value
@@ -68,8 +82,8 @@ async function saveRoom(){await run(async()=>{
 async function saveSeat(){await run(async()=>{
   const d=seatDraft.value, roomId=selected.value.id
   const body={seat_number:d.seat_number.trim(),socket_type:d.socket_type}
-  if(d.id)body.status=d.status;else body.classroom_id=roomId
-  try{await request(d.id?`/api/d2/seats/${d.id}`:'/api/d2/seats',{method:d.id?'PATCH':'POST',body})}
+  body.status=d.status
+  try{await request(`/api/d2/seats/${d.id}`,{method:'PATCH',body})}
   catch(e){if(!e.status || e.status>=500)e.message+='；结果可能尚未确认，请先刷新座位，避免重复新增。';throw e}
   seatDraft.value=null;success.value='座位已保存。'
   try{seats.value=await request(`/api/d2/classrooms/${roomId}/seats`)}catch{error.value='座位已保存，但列表刷新失败，请点击刷新座位。'}
@@ -111,11 +125,11 @@ onMounted(()=>run(async()=>{
         </div><p class="hint">维护中或停用的教室不接受新预约。容量不会自动生成座位；已有其他设备资料会保留。</p><div class="actions"><button>保存教室</button><button type="button" @click="roomDraft=null">取消</button></div></form>
       </section>
       <section v-if="selected" class="card">
-        <div class="section-head"><div><h2>{{selected.building}} · {{selected.room_number}} 的座位</h2><p>教室状态：{{statuses[selected.status]}} · 共 {{seats.length}} 个座位</p></div><div class="actions"><button @click="selectRoom(selected)">刷新座位</button><button @click="editSeat()">新增座位</button></div></div>
+        <div class="section-head"><div><h2>{{selected.building}} · {{selected.room_number}} 的座位</h2><p>教室状态：{{statuses[selected.status]}} · 共 {{seats.length}} 个座位</p></div><div class="actions"><button @click="selectRoom(selected)">刷新座位</button><button @click="addSeat">新增座位</button></div></div>
         <p v-if="selected.status!=='AVAILABLE'" class="hint">该教室当前不可预约，即使座位标为可用，也不会开放新预约。</p>
         <div class="table-wrap"><table><thead><tr><th>座位编号</th><th>插座类型</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="seat in seats" :key="seat.id"><td>{{seat.seat_number}}</td><td>{{sockets[seat.socket_type]}}</td><td>{{statuses[seat.status]}}</td><td><button @click="editSeat(seat)">编辑座位</button><button @click="removeResource(seat, true)">删除座位</button></td></tr></tbody></table></div><p v-if="!seats.length">暂无座位，点击“新增座位”添加。</p>
       </section>
-      <section v-if="seatDraft && selected" class="card editor"><h2>{{seatDraft.id?'编辑座位':'新增座位'}} · {{selected.room_number}}</h2><form @submit.prevent="saveSeat"><div class="grid"><label>座位编号<input v-model="seatDraft.seat_number" required maxlength="20" placeholder="例如 A01"></label><label>插座类型<select v-model="seatDraft.socket_type"><option v-for="(label,value) in sockets" :key="value" :value="value">{{label}}</option></select></label><label v-if="seatDraft.id">座位状态<select v-model="seatDraft.status"><option v-for="(label,value) in statuses" :key="value" :value="value">{{label}}</option></select></label></div><p class="hint">座位所属教室不可更改。停止使用时可将状态设为“停用”。</p><div class="actions"><button>保存座位</button><button type="button" @click="seatDraft=null">取消</button></div></form></section>
+      <section v-if="seatDraft && selected" class="card editor"><h2>编辑座位 · {{selected.room_number}}</h2><form @submit.prevent="saveSeat"><div class="grid"><label>座位编号<input v-model="seatDraft.seat_number" required maxlength="20" placeholder="例如 A01"></label><label>插座类型<select v-model="seatDraft.socket_type"><option v-for="(label,value) in sockets" :key="value" :value="value">{{label}}</option></select></label><label v-if="seatDraft.id">座位状态<select v-model="seatDraft.status"><option v-for="(label,value) in statuses" :key="value" :value="value">{{label}}</option></select></label></div><p class="hint">座位所属教室不可更改。停止使用时可将状态设为“停用”。</p><div class="actions"><button>保存座位</button><button type="button" @click="seatDraft=null">取消</button></div></form></section>
     </fieldset>
   </div>
 </template>

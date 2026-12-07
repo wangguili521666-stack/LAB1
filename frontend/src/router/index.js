@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getToken } from '../utils/request.js'
 
+import { canVisit, homeFor, canBookSeat } from '../utils/pageAccess.js'
+import { refreshNavigationUser, navigationUser } from '../utils/navigationIdentity.js'
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -12,6 +15,7 @@ const router = createRouter({
     {
       path: '/m1',
       component: () => import('../views/M1.vue'),
+      props: () => ({ personalAccess: canBookSeat(navigationUser.value) }),
       meta: { title: '座位预约', requiresAuth: true },
     },
     {
@@ -38,10 +42,13 @@ const router = createRouter({
   ],
   scrollBehavior: () => ({ top: 0 }),
 })
-router.beforeEach((to) => {
-  if (to.meta.requiresAuth && !getToken())
-    return { path: '/login', query: { redirect: to.fullPath } }
-  if (to.path === '/login' && getToken()) return '/m1'
+router.beforeEach(async to => {
+  const login = {path:'/login',query:{redirect:to.fullPath}}
+  if (!getToken()) return to.meta.requiresAuth ? login : true
+  const user = await refreshNavigationUser()
+  if (!getToken()) return to.path === '/login' ? true : login
+  if (to.path === '/login') return homeFor(user)
+  if (to.path !== '/profile' && !canVisit(user, to.path)) return homeFor(user)
 })
 router.afterEach((to) => {
   document.title = `${to.meta.title || '首页'} · 校园资源服务平台`

@@ -115,6 +115,7 @@ test("operational and classroom managers read but cannot edit settings", async (
   for (const role of ["OPERATION_ADMIN", "CLASSROOM_ADMIN"]) {
     let writes = 0;
     const m = await setup(t, [role], {
+      profile: async () => ({ roles:[role], college_id:"1", permissions:[role==="OPERATION_ADMIN" ? "booking:read_all" : "booking:read"] }),
       updateSetting: async () => {
         writes++;
       },
