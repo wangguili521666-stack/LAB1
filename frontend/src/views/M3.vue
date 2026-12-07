@@ -1,6 +1,6 @@
 <script setup>
 import ClassroomPicker from '../components/ClassroomPicker.vue'
-import { ref, onMounted } from "vue";
+import { ref, onMounted, computed } from "vue";
 import { request } from "../utils/request.js";
 const types = ref([]),
   tickets = ref([]),
@@ -10,6 +10,18 @@ const types = ref([]),
   busy = ref(false),
   me = ref(null);
 const workers = ref([]), workerId = ref(''), workersReady = ref(false), workerError = ref('');
+function workerName(nickname, username) {
+  return nickname && nickname !== username ? `${nickname}（${username}）` : username;
+}
+const currentWorker = computed(() => {
+  const id = detail.value?.assigned_to;
+  if (!id) return '尚未派单';
+  const person = workers.value.find(w => w.id === id) || (me.value?.id === id ? me.value : null);
+  if (person) return workerName(person.nickname, person.username);
+  const last = progress.value.findLast(p => p.action_type === 'ASSIGN');
+  if (last?.worker_id === id) return workerName(last.worker_nickname, last.worker_username);
+  return '维修员 ID ' + id;
+});
 async function loadWorkers() {
   workerError.value = '';
   workersReady.value = false;
@@ -50,8 +62,12 @@ async function load() {
 }
 async function select(t) {
   workerId.value = "";
-  detail.value = await request("/api/m3/tickets/" + t.id);
-  progress.value = await request("/api/m3/tickets/" + t.id + "/progress");
+  const [record, history] = await Promise.all([
+    request("/api/m3/tickets/" + t.id),
+    request("/api/m3/tickets/" + t.id + "/progress"),
+  ]);
+  detail.value = record;
+  progress.value = history;
 }
 async function create() {
   await run(async () => {
@@ -150,6 +166,7 @@ onMounted(() =>
     <section v-if="detail">
       <h2>工单详情</h2>
       <p>{{ detail.description }}</p>
+      <p><strong>当前负责人：</strong>{{ currentWorker }}</p>
       <p>
         状态：{{ detail.status }} · 优先级：{{ detail.priority }} ·
         同步待处理：{{ Boolean(detail.sync_pending) }}
@@ -190,7 +207,13 @@ onMounted(() =>
       >
       <ol>
         <li v-for="p in progress" :key="p.id">
-          {{ p.created_at }} · {{ p.action_type }} · {{ p.description }}
+          {{ p.created_at }} ·
+          <template v-if="p.action_type === 'ASSIGN'">
+            {{ p.old_status === 'ASSIGNED' ? '改派' : '派单' }} ·
+            {{ p.worker_id ? '派给 ' + workerName(p.worker_nickname, p.worker_username) : '历史记录未保存接单人' }}
+          </template>
+          <template v-else>{{ p.action_type }}</template>
+          <span v-if="p.description"> · {{ p.description }}</span>
         </li>
       </ol>
     </section>

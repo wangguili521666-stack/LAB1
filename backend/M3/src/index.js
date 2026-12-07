@@ -120,7 +120,9 @@ route(app, "get", base + "/tickets/:id/progress", async (req) => {
   await ticket(pool, req.params.id, req.user);
   return rows(
     pool,
-    "SELECT * FROM repair_progress WHERE ticket_id=? ORDER BY id",
+    `SELECT p.*, a.worker_id, a.username AS worker_username, a.nickname AS worker_nickname
+     FROM repair_progress p LEFT JOIN repair_assignment_workers a ON a.progress_id=p.id
+     WHERE p.ticket_id=? ORDER BY p.id`,
     [req.params.id],
   );
 });
@@ -136,6 +138,7 @@ for (const action of [
     const result = await tx(async (c) => {
       const t = await ticket(c, req.params.id, req.user, true),
         body = req.body || {};
+      let assignedWorker;
       let status = t.status,
         active = t.maintenance_active,
         desc = body.description || body.comment || body.reason || "",
@@ -156,6 +159,7 @@ for (const action of [
           !worker.permissions?.includes("repair:work")
         )
           throw fail(400, "必须指派有效维修工");
+        assignedWorker = worker;
         status = "ASSIGNED";
         await c.query(
           "UPDATE repair_tickets SET assigned_to=?,assigned_at=UTC_TIMESTAMP(3) WHERE id=?",
@@ -219,6 +223,12 @@ for (const action of [
         "INSERT INTO repair_progress(ticket_id,operator_id,action_type,old_status,new_status,description) VALUES (?,?,?,?,?,?)",
         [t.id, req.user.id, kind, t.status, status, desc],
       );
+      if (assignedWorker) {
+        await c.query(
+          "INSERT INTO repair_assignment_workers(progress_id,worker_id,username,nickname) VALUES (LAST_INSERT_ID(),?,?,?)",
+          [assignedWorker.id, assignedWorker.username, assignedWorker.nickname],
+        );
+      }
       await event(c, "M3", req.user.id, kind, t.id);
       return ticket(c, t.id, req.user);
     });
