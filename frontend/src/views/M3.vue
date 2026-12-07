@@ -9,6 +9,16 @@ const types = ref([]),
   message = ref(""),
   busy = ref(false),
   me = ref(null);
+const workers = ref([]), workerId = ref(''), workersReady = ref(false), workerError = ref('');
+async function loadWorkers() {
+  workerError.value = '';
+  workersReady.value = false;
+  try {
+    workers.value = await request('/api/m3/workers');
+    workersReady.value = true;
+    if (!workers.value.some(w => w.id === workerId.value)) workerId.value = '';
+  } catch (error) { workerError.value = error.message; }
+}
 const form = ref({
   repair_type_id: "1",
   classroom_id: "",
@@ -39,6 +49,7 @@ async function load() {
   ).items;
 }
 async function select(t) {
+  workerId.value = "";
   detail.value = await request("/api/m3/tickets/" + t.id);
   progress.value = await request("/api/m3/tickets/" + t.id + "/progress");
 }
@@ -55,9 +66,8 @@ async function act(action) {
   await run(async () => {
     let body = {};
     if (action === "assign") {
-      const value = prompt("维修工用户 ID");
-      if (!value) return;
-      body.worker_id = value;
+      if (!workersReady.value || !workerId.value) return;
+      body.worker_id = workerId.value;
     }
     if (action === "progress" || action === "finish") {
       const value = prompt("维修进度说明");
@@ -80,12 +90,14 @@ async function act(action) {
       body,
     });
     await select(detail.value);
+    if (manager()) await loadWorkers();
     await load();
   });
 }
 onMounted(() =>
   run(async () => {
     me.value = await request("/api/d1/users/me");
+    if (manager()) await loadWorkers();
     types.value = await request("/api/m3/repair-types");
     await load();
   }),
@@ -115,6 +127,16 @@ onMounted(() =>
         ></textarea></label
       ><button :disabled="busy">提交报修</button>
     </form>
+    <section v-if="manager()">
+      <h2>维修员工作量</h2>
+      <p>按待开工与维修中的工单总数从少到多排列，待验收单独列出。</p>
+      <button :disabled="busy" @click="run(loadWorkers)">刷新工作量</button>
+      <p v-if="workerError" role="alert">{{ workerError }}</p>
+      <p v-else-if="workersReady && !workers.length">暂无可接单的维修员。</p>
+      <table v-if="workersReady && workers.length"><thead><tr><th>维修员（账号）</th><th>待开工</th><th>维修中</th><th>待验收</th></tr></thead>
+        <tbody><tr v-for="w in workers" :key="w.id"><td>{{ w.nickname || w.username }}（{{ w.username }}）</td><td>{{ w.assigned }}</td><td>{{ w.working }}</td><td>{{ w.awaiting }}</td></tr></tbody>
+      </table>
+    </section>
     <section>
       <h2>工单记录</h2>
       <button :disabled="busy" @click="run(load)">刷新</button>
@@ -133,15 +155,17 @@ onMounted(() =>
         同步待处理：{{ Boolean(detail.sync_pending) }}
       </p>
       <template v-if="!busy"
-        ><button
-          v-if="
-            manager() &&
-            ['PENDING_ASSIGNMENT', 'ASSIGNED'].includes(detail.status)
-          "
-          @click="act('assign')"
         >
-          派单</button
-        ><template v-if="detail.assigned_to === me?.id"
+        <div v-if="manager() && ['PENDING_ASSIGNMENT','ASSIGNED'].includes(detail.status)">
+          <label>选择维修员<select v-model="workerId" :disabled="!workersReady">
+            <option value="">请选择维修员</option>
+            <option v-for="w in workers" :key="w.id" :value="w.id" :disabled="w.id===detail.assigned_to">
+              {{ w.nickname || w.username }}（{{ w.username }}） · 在手 {{ w.workload }} 单{{ w.id===detail.assigned_to ? ' · 当前负责人' : '' }}
+            </option>
+          </select></label>
+          <button :disabled="!workersReady || !workerId" @click="act('assign')">{{ detail.status==='ASSIGNED' ? '确认改派' : '确认派单' }}</button>
+        </div>
+        <template v-if="detail.assigned_to === me?.id"
           ><button v-if="detail.status === 'ASSIGNED'" @click="act('start')">
             开始维修</button
           ><template v-if="detail.status === 'IN_PROGRESS'"
@@ -173,6 +197,7 @@ onMounted(() =>
   </main>
 </template>
 <style scoped>
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #ddd}
 main {
   max-width: 1000px;
   margin: 24px auto;

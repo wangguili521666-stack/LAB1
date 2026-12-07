@@ -46,6 +46,21 @@ async function sync(t) {
     );
   }
 }
+route(app, "get", base + "/workers", async req => {
+  if (!manager(req.user)) throw fail(403, "无派单权限");
+  const workers = await call(process.env.D1_BASE_URL, "/api/d1/admin/repair-workers", {token:req.headers.authorization});
+  const counts = await rows(pool, `SELECT assigned_to,
+    SUM(status='ASSIGNED') AS assigned, SUM(status='IN_PROGRESS') AS working,
+    SUM(status='PENDING_ACCEPTANCE') AS awaiting
+    FROM repair_tickets WHERE assigned_to IS NOT NULL
+    AND status IN ('ASSIGNED','IN_PROGRESS','PENDING_ACCEPTANCE') GROUP BY assigned_to`);
+  const byWorker = new Map(counts.map(row => [String(row.assigned_to),row]));
+  return workers.map(worker => {
+    const count = byWorker.get(String(worker.id));
+    const assigned = Number(count?.assigned || 0), working = Number(count?.working || 0);
+    return {...worker, assigned, working, awaiting:Number(count?.awaiting || 0), workload:assigned+working};
+  }).sort((a,b) => a.workload-b.workload || a.username.localeCompare(b.username));
+});
 route(app, "get", base + "/repair-types", () =>
   rows(pool, "SELECT * FROM repair_types"),
 );
