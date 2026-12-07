@@ -1,4 +1,5 @@
 <script setup>
+import CollegeSelect from '../components/CollegeSelect.vue'
 import ClassroomPicker from '../components/ClassroomPicker.vue'
 import { ref, watch, nextTick } from "vue";
 import AppIcon from "../components/AppIcon.vue";
@@ -106,13 +107,7 @@ function closeDialog(event) {
             <ClassroomPicker input-id="m1-classroom" v-model="filters.classroom_id" />
           </div>
           <div class="m1-field">
-            <label for="m1-college">学院编号 <span>选填</span></label
-            ><input
-              id="m1-college"
-              v-model="filters.college_id"
-              inputmode="numeric"
-              placeholder="输入学院编号"
-            />
+            <CollegeSelect input-id="m1-college" v-model="filters.college_id" />
           </div>
         </fieldset>
         <div class="m1-form-footer">

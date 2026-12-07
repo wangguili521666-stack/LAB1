@@ -1,3 +1,4 @@
+import { listActiveColleges } from '../college-directory.js'
 import { validateCredentials } from '../validation.js'
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
@@ -8,6 +9,10 @@ import { ok, fail } from '../utils/response.js'
 import { authRequired } from '../middleware/auth.js'
 
 const router = Router()
+
+router.get('/colleges', async (_req, res, next) => {
+  try { res.json(ok(await listActiveColleges())) } catch (error) { next(error) }
+})
 
 // 注册：POST /api/d1/auth/register
 router.post('/register', async (req, res, next) => {

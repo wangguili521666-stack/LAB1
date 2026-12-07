@@ -94,10 +94,16 @@ route(app, "post", base + "/tickets", async (req) => {
     return ticket(c, String(r.insertId), req.user);
   });
 });
+function ticketViewFilter(view) {
+  if (view === undefined) return "";
+  if (view === "open") return " AND status NOT IN ('COMPLETED','CANCELLED')";
+  if (view === "history") return " AND status IN ('COMPLETED','CANCELLED')";
+  throw fail(400, "工单视图无效");
+}
 route(app, "get", base + "/tickets/me", (req) =>
   list(
     "repair_tickets",
-    "reporter_id=?" + (req.query.status ? " AND status=?" : ""),
+    "reporter_id=?" + ticketViewFilter(req.query.view) + (req.query.status ? " AND status=?" : ""),
     [req.user.id, ...(req.query.status ? [req.query.status] : [])],
     req.query,
   ),
@@ -111,7 +117,7 @@ route(app, "get", base + "/tickets", (req) => {
       w += ` AND ${k}=?`;
       a.push(req.query[k]);
     }
-  return list("repair_tickets", w, a, req.query);
+  return list("repair_tickets", w + ticketViewFilter(req.query.view), a, req.query);
 });
 route(app, "get", base + "/tickets/:id", (req) =>
   ticket(pool, req.params.id, req.user),

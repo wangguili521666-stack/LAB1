@@ -1,3 +1,4 @@
+import { listActiveColleges } from '../college-directory.js'
 import {permissions} from '../rbac.js';
 import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
@@ -72,8 +73,7 @@ router.get(
     const u = await user(req.user.id);
     if (u?.status !== "ACTIVE")
       return res.status(403).json(fail("FORBIDDEN", "账号不可用"));
-    const [r] = await pool.query("SELECT id,name FROM colleges WHERE id NOT IN (SELECT college_id FROM archived_colleges) ORDER BY name,id");
-    res.json(ok(r));
+    res.json(ok(await listActiveColleges()));
   }),
 );
 router.get('/admin/repair-workers', wrap(async (req, res) => {
