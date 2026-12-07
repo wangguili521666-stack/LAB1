@@ -1,4 +1,5 @@
 <script setup>
+import CollegeSelect from '../components/CollegeSelect.vue'
 import ClassroomPicker from '../components/ClassroomPicker.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { request } from '../utils/request.js'
@@ -177,7 +178,7 @@ onMounted(async () => {
     <section v-if="canApply" class="panel">
       <h2>查询教室</h2>
       <div class="form-grid">
-        <label>学院 ID<small>选填</small><input v-model="filters.collegeId" inputmode="numeric" /></label>
+        <CollegeSelect input-id="m2-college" v-model="filters.collegeId" />
         <ClassroomPicker input-id="m2-classroom" v-model="filters.classroomId" whole-only />
         <label>房间号<small>选填</small><input v-model="filters.roomNumber" maxlength="30" /></label>
         <label>最少容量<small>选填</small><input v-model="filters.minCapacity" type="number" min="0" /></label>

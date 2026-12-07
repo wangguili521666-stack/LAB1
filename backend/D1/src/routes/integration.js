@@ -1,3 +1,4 @@
+import { listActiveColleges } from '../college-directory.js'
 import {permissions} from '../rbac.js';
 import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
@@ -72,10 +73,23 @@ router.get(
     const u = await user(req.user.id);
     if (u?.status !== "ACTIVE")
       return res.status(403).json(fail("FORBIDDEN", "账号不可用"));
-    const [r] = await pool.query("SELECT id,name FROM colleges WHERE id NOT IN (SELECT college_id FROM archived_colleges) ORDER BY name,id");
-    res.json(ok(r));
+    res.json(ok(await listActiveColleges()));
   }),
 );
+router.get('/admin/repair-workers', wrap(async (req, res) => {
+  const actor = await user(req.user.id);
+  if (actor?.status !== 'ACTIVE' || !(actor.roles.includes('SYSTEM_ADMIN') || actor.permissions.includes('repair:manage')))
+    return res.status(403).json(fail('FORBIDDEN', '无派单权限'));
+  const [workers] = await pool.query(`
+    SELECT u.id, u.username, u.nickname FROM users u
+    WHERE u.status='ACTIVE' AND EXISTS (
+      SELECT 1 FROM user_roles ur
+      JOIN role_permissions rp ON rp.id_role=ur.role_id
+      JOIN permissions p ON p.id=rp.id_permissions
+      WHERE ur.user_id=u.id AND p.permission_code='repair:work'
+    ) ORDER BY u.username`);
+  res.json(ok(workers));
+}));
 router.get(
   "/admin/users/:id",
   wrap(async (req, res) => {

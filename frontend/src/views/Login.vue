@@ -1,4 +1,5 @@
 <script setup>
+import CollegeSelect from '../components/CollegeSelect.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { request, setToken } from '../utils/request.js'
@@ -145,14 +146,7 @@ async function submit() {
                   autocomplete="nickname"
                   placeholder="怎么称呼你"
               /></label>
-              <label
-                >学院 ID <small>选填</small
-                ><input
-                  v-model="form.college_id"
-                  inputmode="numeric"
-                  pattern="[0-9]+"
-                  placeholder="请输入学院编号"
-              /></label>
+              <CollegeSelect input-id="register-college" v-model="form.college_id" registration />
               <label
                 >邮箱 <small>选填</small
                 ><input

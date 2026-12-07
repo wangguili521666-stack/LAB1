@@ -7,7 +7,9 @@ phase_done() { printf "[deploy] %s: %ss\n" "$1" "$((SECONDS - phase_started))"; 
 ROOT=${LAB1_ROOT:-/opt/lab1}
 mkdir -p "$ROOT/releases" "$ROOT/shared"
 exec 9>"$ROOT/deploy.lock"
+echo "[deploy] 等待发布锁" >&2
 flock -w 900 9 || { echo '另一发布仍在运行'; exit 1; }
+echo "[deploy] 已取得发布锁，等待 ${SECONDS}s" >&2
 mode=${1:-status}
 current=$(readlink -f "$ROOT/current" 2>/dev/null || true)
 compose() { docker compose --project-name lab1 --env-file "$ROOT/shared/.env" -f "$1/compose.json" "${@:2}"; }
@@ -26,12 +28,14 @@ assert json.load(open(sys.argv[1]))['schema']==json.load(open(sys.argv[2]))['sch
 PY
 elif [[ "$mode" == deploy ]]; then
   archive=$(realpath "${2:?需要发布包}")
+  echo "[deploy] 正在校验发布包"
   (cd "$(dirname "$archive")"; sha256sum -c "$(basename "$archive").sha256")
   phase_done "发布包校验"
   stage=$(mktemp -d "$ROOT/releases/.incoming.XXXXXX")
   trap 'rm -rf "${stage:-}"' EXIT
   # Validate each member before extracting it into the private staging directory.
   # Stream once: getmembers() followed by extractall() decompresses large images twice.
+  echo "[deploy] 正在解压发布包"
   python3 - "$archive" "$stage" <<'PY'
 import tarfile,sys,pathlib
 with tarfile.open(sys.argv[1],mode='r|gz') as t:
@@ -66,6 +70,7 @@ PY
   images=(mysql:8.0)
   for service in d1 d2 d3 m1 m2 m3 frontend; do images+=("lab1-$service:$target"); done
   phase_done "发布目录准备"
+  echo "[deploy] 正在检查及加载镜像"
   docker image inspect "${images[@]}" >/dev/null 2>&1 || docker load -i "$next/images.tar"
   phase_done "镜像检查及加载"
 else echo '用法: server-release.sh deploy 包 | rollback 版本 | status'; exit 2; fi
@@ -73,7 +78,12 @@ compose "$next" config --quiet
 healthy=true
 phase_started=$SECONDS
 for service in mysql d1 d2 d3 m1 m2 m3 frontend; do
-  if ! compose "$next" up -d --no-deps --no-build --pull never --wait --wait-timeout 600 "$service"; then healthy=false; break; fi
+  echo "[deploy] 正在启动并等待 $service 健康"
+  if ! compose "$next" up -d --no-deps --no-build --pull never --wait --wait-timeout 600 "$service"; then
+    echo "[deploy] 服务 $service 启动或健康检查失败" >&2
+    compose "$next" ps --all "$service" --format '{{.Name}} {{.State}} {{.Status}}' >&2 || true
+    healthy=false; break
+  fi
   phase_done "服务 $service 就绪"
 done
 if [[ "$healthy" != true ]]; then

@@ -46,6 +46,21 @@ async function sync(t) {
     );
   }
 }
+route(app, "get", base + "/workers", async req => {
+  if (!manager(req.user)) throw fail(403, "无派单权限");
+  const workers = await call(process.env.D1_BASE_URL, "/api/d1/admin/repair-workers", {token:req.headers.authorization});
+  const counts = await rows(pool, `SELECT assigned_to,
+    SUM(status='ASSIGNED') AS assigned, SUM(status='IN_PROGRESS') AS working,
+    SUM(status='PENDING_ACCEPTANCE') AS awaiting
+    FROM repair_tickets WHERE assigned_to IS NOT NULL
+    AND status IN ('ASSIGNED','IN_PROGRESS','PENDING_ACCEPTANCE') GROUP BY assigned_to`);
+  const byWorker = new Map(counts.map(row => [String(row.assigned_to),row]));
+  return workers.map(worker => {
+    const count = byWorker.get(String(worker.id));
+    const assigned = Number(count?.assigned || 0), working = Number(count?.working || 0);
+    return {...worker, assigned, working, awaiting:Number(count?.awaiting || 0), workload:assigned+working};
+  }).sort((a,b) => a.workload-b.workload || a.username.localeCompare(b.username));
+});
 route(app, "get", base + "/repair-types", () =>
   rows(pool, "SELECT * FROM repair_types"),
 );
@@ -79,10 +94,16 @@ route(app, "post", base + "/tickets", async (req) => {
     return ticket(c, String(r.insertId), req.user);
   });
 });
+function ticketViewFilter(view) {
+  if (view === undefined) return "";
+  if (view === "open") return " AND status NOT IN ('COMPLETED','CANCELLED')";
+  if (view === "history") return " AND status IN ('COMPLETED','CANCELLED')";
+  throw fail(400, "工单视图无效");
+}
 route(app, "get", base + "/tickets/me", (req) =>
   list(
     "repair_tickets",
-    "reporter_id=?" + (req.query.status ? " AND status=?" : ""),
+    "reporter_id=?" + ticketViewFilter(req.query.view) + (req.query.status ? " AND status=?" : ""),
     [req.user.id, ...(req.query.status ? [req.query.status] : [])],
     req.query,
   ),
@@ -96,7 +117,7 @@ route(app, "get", base + "/tickets", (req) => {
       w += ` AND ${k}=?`;
       a.push(req.query[k]);
     }
-  return list("repair_tickets", w, a, req.query);
+  return list("repair_tickets", w + ticketViewFilter(req.query.view), a, req.query);
 });
 route(app, "get", base + "/tickets/:id", (req) =>
   ticket(pool, req.params.id, req.user),
@@ -105,7 +126,9 @@ route(app, "get", base + "/tickets/:id/progress", async (req) => {
   await ticket(pool, req.params.id, req.user);
   return rows(
     pool,
-    "SELECT * FROM repair_progress WHERE ticket_id=? ORDER BY id",
+    `SELECT p.*, a.worker_id, a.username AS worker_username, a.nickname AS worker_nickname
+     FROM repair_progress p LEFT JOIN repair_assignment_workers a ON a.progress_id=p.id
+     WHERE p.ticket_id=? ORDER BY p.id`,
     [req.params.id],
   );
 });
@@ -121,6 +144,7 @@ for (const action of [
     const result = await tx(async (c) => {
       const t = await ticket(c, req.params.id, req.user, true),
         body = req.body || {};
+      let assignedWorker;
       let status = t.status,
         active = t.maintenance_active,
         desc = body.description || body.comment || body.reason || "",
@@ -141,6 +165,7 @@ for (const action of [
           !worker.permissions?.includes("repair:work")
         )
           throw fail(400, "必须指派有效维修工");
+        assignedWorker = worker;
         status = "ASSIGNED";
         await c.query(
           "UPDATE repair_tickets SET assigned_to=?,assigned_at=UTC_TIMESTAMP(3) WHERE id=?",
@@ -204,6 +229,12 @@ for (const action of [
         "INSERT INTO repair_progress(ticket_id,operator_id,action_type,old_status,new_status,description) VALUES (?,?,?,?,?,?)",
         [t.id, req.user.id, kind, t.status, status, desc],
       );
+      if (assignedWorker) {
+        await c.query(
+          "INSERT INTO repair_assignment_workers(progress_id,worker_id,username,nickname) VALUES (LAST_INSERT_ID(),?,?,?)",
+          [assignedWorker.id, assignedWorker.username, assignedWorker.nickname],
+        );
+      }
       await event(c, "M3", req.user.id, kind, t.id);
       return ticket(c, t.id, req.user);
     });
