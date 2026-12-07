@@ -39,17 +39,10 @@ export function useM1Admin(api, session) {
     edit: null,
     saving: false,
   });
-  const canRead = computed(
-    () =>
-      access.loaded &&
-      !access.denied &&
-      (access.permissions?.some(p=>["booking:read","booking:read_all"].includes(p)) || access.roles.some((role) =>
-        ["SYSTEM_ADMIN", "CLASSROOM_ADMIN", "OPERATION_ADMIN"].includes(role),
-      )),
-  );
-  const canWrite = computed(
-    () => canRead.value && (access.roles.includes("SYSTEM_ADMIN")||access.permissions?.includes("booking:configure")),
-  );
+  const authorized = computed(() => access.loaded && !access.denied)
+  const canRead = computed(() => authorized.value && (access.roles.includes('SYSTEM_ADMIN') ||
+    access.permissions.includes('booking:read_all') || Boolean(access.collegeId && access.permissions.includes('booking:read'))))
+  const canWrite = computed(() => authorized.value && (access.roles.includes('SYSTEM_ADMIN') || access.permissions.includes('booking:configure')))
   let epoch = 0,
     accessVersion = 0,
     recordVersion = 0,
@@ -144,6 +137,7 @@ export function useM1Admin(api, session) {
         throw new Error("权限信息格式异常");
       access.roles = [...user.roles];
       access.permissions = user.permissions || [];
+      access.collegeId = user.college_id;
       access.loaded = true;
       return true;
     } catch (error) {

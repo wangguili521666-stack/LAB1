@@ -24,7 +24,7 @@ router.post('/register', async (req, res, next) => {
     }
 
     if (college_id) {
-      const [cols] = await pool.query('SELECT id FROM colleges WHERE id = ?', [college_id])
+      const [cols] = await pool.query('SELECT id FROM colleges WHERE id = ? AND id NOT IN (SELECT college_id FROM archived_colleges)', [college_id])
       if (cols.length === 0) {
         return res.status(422).json(fail('VALIDATION_ERROR', '学院不存在'))
       }

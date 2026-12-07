@@ -1,4 +1,5 @@
 <script setup>
+import ClassroomPicker from '../ClassroomPicker.vue'
 import { ref, watch, onMounted, nextTick } from "vue";
 import Feedback from "../Feedback.vue";
 import { m1Api } from "../../api/m1.js";
@@ -38,7 +39,7 @@ watch(canWrite, (value) => {
 });
 async function toggle() {
   expanded.value = !expanded.value;
-  if (expanded.value && !records.loaded) await loadRecords();
+  if (expanded.value) tab(canRead.value ? "bookings" : "settings");
 }
 function tab(name) {
   active.value = name;
@@ -66,7 +67,7 @@ function dismiss(event) {
 
 <template>
   <section
-    v-if="access.loading || access.error || canRead"
+    v-if="access.loading || access.error || canRead || canWrite"
     class="m1-admin"
     aria-labelledby="admin-title"
   >
@@ -77,7 +78,7 @@ function dismiss(event) {
         <p>查看预约与统计，按授权范围管理自习资源。</p>
       </div>
       <button
-        v-if="canRead"
+        v-if="canRead || canWrite"
         :aria-expanded="expanded"
         aria-controls="admin-content"
         @click="toggle"
@@ -93,12 +94,12 @@ function dismiss(event) {
     >
       重新确认权限
     </button>
-    <div v-if="canRead && expanded" id="admin-content">
+    <div v-if="(canRead || canWrite) && expanded" id="admin-content">
       <nav class="admin-nav" aria-label="管理功能">
-        <button :aria-pressed="active === 'bookings'" @click="tab('bookings')">
+        <button v-if="canRead" :aria-pressed="active === 'bookings'" @click="tab('bookings')">
           预约管理</button
         ><button
-          :aria-pressed="active === 'statistics'"
+          v-if="canRead" :aria-pressed="active === 'statistics'"
           @click="tab('statistics')"
         >
           预约统计</button
@@ -108,7 +109,7 @@ function dismiss(event) {
           @click="tab('settings')"
         >
           预约配置</button
-        ><span>{{ canWrite ? "系统管理员" : "只读管理" }}</span>
+        ><span>{{ canWrite ? "可配置" : "只读管理" }}</span>
       </nav>
       <section
         v-if="active === 'bookings'"
@@ -129,13 +130,7 @@ function dismiss(event) {
               id="admin-end"
               v-model="filters.end"
               type="date" /></label
-          ><label for="admin-room"
-            >教室编号<input
-              id="admin-room"
-              v-model="filters.classroom_id"
-              inputmode="numeric"
-              placeholder="不限教室" /></label
-          ><label for="admin-status"
+          ><ClassroomPicker input-id="admin-room" v-model="filters.classroom_id" /><label for="admin-status"
             >预约状态<select id="admin-status" v-model="filters.status">
               <option value="">全部状态</option>
               <option
@@ -225,13 +220,7 @@ function dismiss(event) {
               v-model="statFilters.end"
               type="date"
               required /></label
-          ><label for="stat-room"
-            >教室编号<input
-              id="stat-room"
-              v-model="statFilters.classroom_id"
-              inputmode="numeric"
-              placeholder="不限教室" /></label
-          ><button class="admin-primary" :disabled="stats.loading">
+          ><ClassroomPicker input-id="stat-room" v-model="statFilters.classroom_id" /><button class="admin-primary" :disabled="stats.loading">
             {{ stats.loading ? "统计中…" : "查询统计" }}
           </button>
         </form>

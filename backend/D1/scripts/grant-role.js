@@ -7,7 +7,7 @@ try {
   const [[u]] = await pool.query("SELECT id FROM users WHERE username=?", [
     username,
   ]);
-  const [[r]] = await pool.query("SELECT id FROM roles WHERE role_code=?", [
+  const [[r]] = await pool.query("SELECT id FROM roles WHERE role_code=? AND role_code <> 'TEACHER_ADMIN'", [
     role,
   ]);
   if (!u || !r) throw Error("用户或角色不存在");

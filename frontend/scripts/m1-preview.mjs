@@ -151,7 +151,7 @@ const server = await createServer({
                 ? "CLASSROOM_ADMIN"
                 : "STUDENT";
           if (url.pathname === "/api/d1/users/me")
-            return reply(200, { id: "101", roles: [role] });
+            return reply(200, { id: "101", roles: [role], college_id:"1", permissions:role==="OPERATION_ADMIN"?["booking:read_all"]:role==="CLASSROOM_ADMIN"?["booking:read"]:[] });
           if (
             url.pathname.startsWith("/api/m1/admin/") &&
             (!["SYSTEM_ADMIN", "OPERATION_ADMIN", "CLASSROOM_ADMIN"].includes(

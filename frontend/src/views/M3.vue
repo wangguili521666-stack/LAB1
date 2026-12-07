@@ -1,4 +1,5 @@
 <script setup>
+import ClassroomPicker from '../components/ClassroomPicker.vue'
 import { ref, onMounted } from "vue";
 import { request } from "../utils/request.js";
 const types = ref([]),
@@ -102,8 +103,7 @@ onMounted(() =>
             {{ t.type_name }}
           </option>
         </select></label
-      ><label>教室 ID（选填）<input v-model="form.classroom_id" /></label
-      ><label
+      ><ClassroomPicker input-id="repair-classroom" v-model="form.classroom_id" /><label
         >故障位置<input
           required
           maxlength="255"

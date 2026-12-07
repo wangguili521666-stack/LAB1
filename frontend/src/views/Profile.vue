@@ -15,7 +15,6 @@ const loggingOut = ref(false)
 const displayName = computed(
   () => profile.value?.nickname || profile.value?.username || '校园用户',
 )
-const roles = { STUDENT: '学生', SYSTEM_ADMIN: '系统管理员', TEACHER: '教师' }
 const joined = computed(() => {
   const date = new Date(profile.value?.created_at)
   return Number.isNaN(+date) ? '—' : date.toLocaleDateString('zh-CN')
@@ -194,7 +193,7 @@ onMounted(load)
                 v-for="role in profile.roles || []"
                 :key="role"
                 class="role-tag"
-                >{{ roles[role] || role }}</span
+                >{{ profile.role_names?.[role] || role }}</span
               ><span v-if="!profile.roles?.length">暂无角色</span>
             </dd>
           </div>
@@ -205,6 +204,6 @@ onMounted(load)
         </div>
       </section>
     </div>
-    <PersonalRecords v-if="profile" />
+    <PersonalRecords v-if="profile" :user="profile" />
   </div>
 </template>

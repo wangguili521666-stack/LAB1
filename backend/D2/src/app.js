@@ -14,8 +14,10 @@ const wrap = handler => (req, res, next) => Promise.resolve(handler(req, res)).c
 const mutations = [
   ['POST', /^\/api\/d2\/classrooms$/, 'CLASSROOM_CREATE', 'CLASSROOM'],
   ['PATCH', /^\/api\/d2\/classrooms\/([^/]+)$/, 'CLASSROOM_UPDATE', 'CLASSROOM'],
+  ['DELETE', /^\/api\/d2\/classrooms\/([^/]+)$/, 'CLASSROOM_DELETE', 'CLASSROOM'],
   ['POST', /^\/api\/d2\/seats$/, 'SEAT_CREATE', 'SEAT'],
   ['PATCH', /^\/api\/d2\/seats\/([^/]+)$/, 'SEAT_UPDATE', 'SEAT'],
+  ['DELETE', /^\/api\/d2\/seats\/([^/]+)$/, 'SEAT_DELETE', 'SEAT'],
   ['POST', /^\/api\/d2\/reservations$/, 'RESERVATION_CREATE', 'RESERVATION'],
   ['POST', /^\/api\/d2\/reservations\/([^/]+)\/confirm$/, 'RESERVATION_CONFIRM', 'RESERVATION'],
   ['POST', /^\/api\/d2\/reservations\/([^/]+)\/release$/, 'RESERVATION_RELEASE', 'RESERVATION'],
@@ -28,7 +30,7 @@ function success(req, res, data, status = 200) {
 
 export async function assertReady(pool) {
   const [rows] = await pool.query('SELECT filename FROM schema_migrations')
-  if (!['001_resources.sql', '002_audit_outbox.sql', '003_reservations.sql', '004_maintenance.sql'].every(file => rows.some(row => row.filename === file))) {
+  if (!['001_resources.sql', '002_audit_outbox.sql', '003_reservations.sql', '004_maintenance.sql', '005_deleted_resources.sql'].every(file => rows.some(row => row.filename === file))) {
     throw unavailable('数据库迁移')
   }
   await pool.query('SELECT id FROM classrooms LIMIT 0')
@@ -123,6 +125,13 @@ export function createApp({ pool, d1, serviceTokens = {}, reservationOptions = {
     writeInput(req)
     success(req, res, await resources.patchSeat(id(req.params.id), seatBody(req.body, true), req.identity, req.audit))
   }))
+  for (const [path, type] of [['classrooms', 'CLASSROOM'], ['seats', 'SEAT']]) {
+    app.delete(`/api/d2/${path}/:id`, authenticated, wrap(async (req, res) => {
+      requireMaintenance(req.identity)
+      noQuery(req.query)
+      success(req, res, await resources.deleteResource(type, id(req.params.id), req.identity, req.audit))
+    }))
+  }
   for (const mode of ['search', 'check']) {
     app.post(`/api/d2/availability/${mode}`, authenticated, readable, wrap(async (req, res) => {
       jsonInput(req)

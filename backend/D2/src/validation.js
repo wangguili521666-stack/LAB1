@@ -88,7 +88,7 @@ export function classroomBody(value, patch = false) {
 
 export function seatBody(value, patch = false) {
   const allowed = patch ? ['seat_number', 'socket_type', 'status'] : ['classroom_id', 'seat_number', 'socket_type']
-  return body(value, seatRules, allowed, patch ? [] : allowed, patch ? {} : { status: 'AVAILABLE' })
+  return body(value, seatRules, allowed, patch ? [] : ['classroom_id', 'socket_type'], patch ? {} : { status: 'AVAILABLE' })
 }
 
 function queryInteger(value, min, max, name) {

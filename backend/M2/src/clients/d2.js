@@ -40,6 +40,12 @@ export function searchAvailability({ startTime, endTime, filters }) {
   })
 }
 
+export function checkClassroom(id, start, end) {
+  return serviceRequest(config.d2BaseUrl, '/api/d2/availability/check', {
+    method: 'POST', body: { resource_type:'CLASSROOM', resource_id:id, start_time:start, end_time:end },
+  })
+}
+
 export async function getClassroom(id) {
   try {
     return await serviceRequest(config.d2BaseUrl, `/api/d2/classrooms/${id}`)

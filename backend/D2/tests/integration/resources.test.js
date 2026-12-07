@@ -117,14 +117,14 @@ after(async () => {
 test('空库迁移可重放，并发迁移受锁保护，学院无跨库外键', async () => {
   await Promise.all([migrate(db, () => {}), migrate(db, () => {})])
   const [[row]] = await pool.query('SELECT COUNT(*) AS count FROM schema_migrations')
-  assert.equal(Number(row.count), 4)
+  assert.equal(Number(row.count), 5)
   const [foreign] = await pool.query(`SELECT REFERENCED_TABLE_SCHEMA FROM information_schema.KEY_COLUMN_USAGE
     WHERE TABLE_SCHEMA = ? AND REFERENCED_TABLE_NAME IS NOT NULL`, [db.database])
   assert.ok(foreign.every(row => row.REFERENCED_TABLE_SCHEMA === db.database))
   assert.equal((await request('/api/d2/health', { token: null })).status, 200)
 })
 
-test('D2-01/02：系统管理员新增教室，自习室管理员新增本学院座位，返回契约字段', async () => {
+test('D2-01/02：系统管理员新增教室，教室管理员新增本学院座位，返回契约字段', async () => {
   assert.deepEqual(Object.keys(ownRoom).sort(), ['id', 'building', 'room_number', 'college_id', 'capacity', 'equipment',
     'status', 'is_bookable_whole', 'open_time', 'close_time'].sort())
   assert.deepEqual(Object.keys(ownSeat).sort(), ['id', 'classroom_id', 'seat_number', 'socket_type', 'status'].sort())
@@ -336,4 +336,42 @@ test('后台 worker 将已有 outbox 日志发送至 D3，停止时等待当前�
     for (let i = 0; i < 50 && delivered.length === before; i++) await pause(20)
     assert.equal(delivered.length, before + 1)
   } finally { await stop() }
+})
+
+test('资源删除遵守学院边界并同步移除座位入口', async () => {
+  const room = await createRoom({college_id:'1', room_number:'DEL'})
+  async function addSeat(number) {
+    const result = await request('/api/d2/seats', {method:'POST', token:'own', body:{classroom_id:room.id, seat_number:number, socket_type:'NONE'}})
+    assert.equal(result.status, 201)
+    return '/api/d2/seats/' + result.data.id
+  }
+  const first = await addSeat('D1'), second = await addSeat('D2')
+  const path = '/api/d2/classrooms/' + room.id
+  for (const target of [path, first]) {
+    for (const [token,status] of [[null,401],['student',403],['other',403]]) {
+      assert.equal((await request(target,{method:'DELETE',token})).status,status)
+    }
+  }
+  assert.equal((await request(first,{method:'DELETE',token:'own'})).status,200)
+  assert.equal((await request(first)).status,404)
+  assert.equal((await request(path+'/seats')).data.length,1)
+  assert.equal((await request(path,{method:'DELETE',token:'own'})).status,200)
+  for (const target of [path, second, path+'/seats']) assert.equal((await request(target)).status,404)
+  assert.equal((await request(path,{method:'DELETE',token:'own'})).status,404)
+})
+
+test('一键增加座位按教室顺延且并发不重号', async () => {
+  const room = await createRoom({room_number:'AUTO',college_id:'1'})
+  const add = (number,token='own') => request('/api/d2/seats',{method:'POST',token,
+    body:{classroom_id:room.id,socket_type:'NONE',...(number ? {seat_number:number} : {})}})
+  assert.equal((await add(null,'other')).status,403)
+  assert.equal((await add()).data.seat_number,'A01')
+  assert.equal((await add('B009')).status,201)
+  assert.equal((await add('B002')).status,201)
+  const results = await Promise.all(Array.from({length:5},()=>add()))
+  assert.ok(results.every(r=>r.status===201))
+  assert.deepEqual(results.map(r=>r.data.seat_number).sort(),['B010','B011','B012','B013','B014'])
+  const last=results.find(r=>r.data.seat_number==='B014')
+  assert.equal((await request('/api/d2/seats/'+last.data.id,{method:'DELETE',token:'own'})).status,200)
+  assert.equal((await add()).data.seat_number,'B015')
 })

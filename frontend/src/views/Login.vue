@@ -52,9 +52,9 @@ async function submit() {
     setToken(data.access_token)
     const target = route.query.redirect
     await router.replace(
-      typeof target === 'string' && /^\/(m[123]|profile)(\?|$)/.test(target)
+      typeof target === 'string' && /^\/(m[123]|profile|messages|resource-admin|college-admin|role-admin|checkin-screen)(\?|$)/.test(target)
         ? target
-        : '/profile',
+        : '/',
     )
   })
 }
