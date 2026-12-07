@@ -72,7 +72,7 @@ router.get(
     const u = await user(req.user.id);
     if (u?.status !== "ACTIVE")
       return res.status(403).json(fail("FORBIDDEN", "账号不可用"));
-    const [r] = await pool.query("SELECT id,name FROM colleges");
+    const [r] = await pool.query("SELECT id,name FROM colleges WHERE id NOT IN (SELECT college_id FROM archived_colleges) ORDER BY name,id");
     res.json(ok(r));
   }),
 );

@@ -10,7 +10,8 @@ export function createAvailabilityService(pool, offset = 480) {
     }),
     search: data => transaction(pool, async connection => {
       const seat = data.resource_type === 'SEAT'
-      const clauses = [], args = []
+      const clauses = [`NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='CLASSROOM' AND d.resource_id=c.id)`], args = []
+      if (seat) clauses.push(`NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='SEAT' AND d.resource_id=s.id)`)
       for (const [key, value] of Object.entries(data.filters)) {
         const column = key === 'classroom_id' ? 'c.id' : key === 'socket_type' ? 's.socket_type' : `c.${key === 'min_capacity' ? 'capacity' : key}`
         clauses.push(`${column} ${key === 'min_capacity' ? '>=' : '='} ?`)

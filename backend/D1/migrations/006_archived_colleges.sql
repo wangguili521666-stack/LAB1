@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS archived_colleges (
+  college_id BIGINT NOT NULL PRIMARY KEY,
+  archived_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_archived_college FOREIGN KEY (college_id) REFERENCES colleges(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

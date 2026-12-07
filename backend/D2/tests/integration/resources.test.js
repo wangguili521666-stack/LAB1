@@ -117,7 +117,7 @@ after(async () => {
 test('空库迁移可重放，并发迁移受锁保护，学院无跨库外键', async () => {
   await Promise.all([migrate(db, () => {}), migrate(db, () => {})])
   const [[row]] = await pool.query('SELECT COUNT(*) AS count FROM schema_migrations')
-  assert.equal(Number(row.count), 4)
+  assert.equal(Number(row.count), 5)
   const [foreign] = await pool.query(`SELECT REFERENCED_TABLE_SCHEMA FROM information_schema.KEY_COLUMN_USAGE
     WHERE TABLE_SCHEMA = ? AND REFERENCED_TABLE_NAME IS NOT NULL`, [db.database])
   assert.ok(foreign.every(row => row.REFERENCED_TABLE_SCHEMA === db.database))
@@ -336,4 +336,26 @@ test('后台 worker 将已有 outbox 日志发送至 D3，停止时等待当前�
     for (let i = 0; i < 50 && delivered.length === before; i++) await pause(20)
     assert.equal(delivered.length, before + 1)
   } finally { await stop() }
+})
+
+test('资源删除遵守学院边界并同步移除座位入口', async () => {
+  const room = await createRoom({college_id:'1', room_number:'DEL'})
+  async function addSeat(number) {
+    const result = await request('/api/d2/seats', {method:'POST', token:'own', body:{classroom_id:room.id, seat_number:number, socket_type:'NONE'}})
+    assert.equal(result.status, 201)
+    return '/api/d2/seats/' + result.data.id
+  }
+  const first = await addSeat('D1'), second = await addSeat('D2')
+  const path = '/api/d2/classrooms/' + room.id
+  for (const target of [path, first]) {
+    for (const [token,status] of [[null,401],['student',403],['other',403]]) {
+      assert.equal((await request(target,{method:'DELETE',token})).status,status)
+    }
+  }
+  assert.equal((await request(first,{method:'DELETE',token:'own'})).status,200)
+  assert.equal((await request(first)).status,404)
+  assert.equal((await request(path+'/seats')).data.length,1)
+  assert.equal((await request(path,{method:'DELETE',token:'own'})).status,200)
+  for (const target of [path, second, path+'/seats']) assert.equal((await request(target)).status,404)
+  assert.equal((await request(path,{method:'DELETE',token:'own'})).status,404)
 })

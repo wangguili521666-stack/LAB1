@@ -1,6 +1,6 @@
 import { auditPayload, enqueueAudit } from './audit.js'
 import { transaction } from './db.js'
-import { forbidden, notFound } from './errors.js'
+import { ApiError, forbidden, notFound } from './errors.js'
 
 const CLASSROOM_COLUMNS = 'id, building, room_number, college_id, capacity, equipment, status, is_bookable_whole, open_time, close_time'
 const SEAT_COLUMNS = 'id, classroom_id, seat_number, socket_type, status'
@@ -27,14 +27,14 @@ export function requireCollege(identity, collegeId) {
 
 async function loadClassroom(connection, classroomId, lock = false) {
   const [rows] = await connection.query(
-    `SELECT ${CLASSROOM_COLUMNS} FROM classrooms WHERE id = ?${lock ? ' FOR UPDATE' : ''}`, [classroomId])
+    `SELECT ${CLASSROOM_COLUMNS} FROM classrooms WHERE id = ? AND NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='CLASSROOM' AND d.resource_id=classrooms.id)${lock ? ' FOR UPDATE' : ''}`, [classroomId])
   if (!rows.length) throw notFound()
   return classroom(rows[0])
 }
 
 async function loadSeat(connection, seatId, lock = false) {
   const [rows] = await connection.query(
-    `SELECT ${SEAT_COLUMNS} FROM seats WHERE id = ?${lock ? ' FOR UPDATE' : ''}`, [seatId])
+    `SELECT ${SEAT_COLUMNS} FROM seats WHERE id = ? AND NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='SEAT' AND d.resource_id=seats.id) AND NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='CLASSROOM' AND d.resource_id=seats.classroom_id)${lock ? ' FOR UPDATE' : ''}`, [seatId])
   if (!rows.length) throw notFound()
   return seat(rows[0])
 }
@@ -49,7 +49,7 @@ export function createResourceService(pool) {
   return {
     async listClassrooms(query) {
       return transaction(pool, async connection => {
-        const clauses = []
+        const clauses = [`NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='CLASSROOM' AND d.resource_id=classrooms.id)`]
         const parameters = []
         for (const key of ['college_id', 'building', 'room_number', 'status', 'is_bookable_whole']) {
           if (Object.hasOwn(query, key)) { clauses.push(`${key} = ?`); parameters.push(query[key]) }
@@ -69,12 +69,36 @@ export function createResourceService(pool) {
       return transaction(pool, async connection => {
         await loadClassroom(connection, classroomId)
         const parameters = [classroomId]
-        const clauses = ['classroom_id = ?']
+        const clauses = ['classroom_id = ?', `NOT EXISTS (SELECT 1 FROM deleted_resources d WHERE d.resource_type='SEAT' AND d.resource_id=seats.id)`]
         for (const key of ['socket_type', 'status']) {
           if (Object.hasOwn(query, key)) { clauses.push(`${key} = ?`); parameters.push(query[key]) }
         }
         const [rows] = await connection.query(`SELECT ${SEAT_COLUMNS} FROM seats WHERE ${clauses.join(' AND ')} ORDER BY id`, parameters)
         return rows.map(seat)
+      })
+    },
+    async deleteResource(type, resourceId, identity, context) {
+      return transaction(pool, async connection => {
+        const isSeat = type === 'SEAT'
+        const parentId = isSeat ? (await loadSeat(connection, resourceId)).classroom_id : resourceId
+        const parent = await loadClassroom(connection, parentId, true)
+        requireCollege(identity, parent.college_id)
+        if (isSeat) await loadSeat(connection, resourceId, true)
+        // 所有新预占和维修同步也先锁教室。使用当前读检查，避免漏掉刚提交的预占。
+        const scope = isSeat ? " AND (resource_type='CLASSROOM' OR resource_id=?)" : ''
+        const [bookings] = await connection.query(
+          `SELECT id FROM resource_reservations WHERE classroom_id=? AND end_time>UTC_TIMESTAMP(3)
+           AND (status='CONFIRMED' OR (status='HELD' AND hold_expires_at>UTC_TIMESTAMP(3)))
+           ${scope} LIMIT 1 FOR UPDATE`, isSeat ? [parentId, resourceId] : [parentId])
+        if (bookings.length) throw new ApiError(409, 'RESOURCE_IN_USE', '该资源仍有有效预约，请先处理预约')
+        if (!isSeat) {
+          const [blocks] = await connection.query('SELECT ticket_id FROM maintenance_blocks WHERE classroom_id=? AND active=1 LIMIT 1 FOR UPDATE', [parentId])
+          if (blocks.length) throw new ApiError(409, 'RESOURCE_IN_USE', '该教室仍有维修工单，请先完成维修')
+        }
+        await connection.query('INSERT INTO deleted_resources(resource_type,resource_id) VALUES (?,?)', [type, resourceId])
+        await connection.query(isSeat ? "UPDATE seats SET status='DISABLED' WHERE id=?" : "UPDATE classrooms SET status='DISABLED' WHERE id=?", [resourceId])
+        await enqueueAudit(connection, auditPayload(context, 'SUCCESS', resourceId))
+        return { id: resourceId }
       })
     },
     async createClassroom(data, identity, context) {

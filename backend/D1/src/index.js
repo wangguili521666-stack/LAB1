@@ -7,6 +7,7 @@ import { ok, fail } from './utils/response.js'
 import authRoutes from './routes/auth.js'
 import userRoutes from './routes/users.js'
 
+import collegeRoutes from './routes/colleges.js'
 import rbacRoutes from './routes/rbac.js'
 import integrationRoutes from './routes/integration.js'
 const app = express()
@@ -28,6 +29,7 @@ app.get('/api/d1/health', async (req, res) => {
 app.use('/api/d1/auth', authRoutes)
 app.use('/api/d1/users', userRoutes)
 
+app.use('/api/d1/admin/colleges', collegeRoutes)
 app.use('/api/d1', rbacRoutes)
 app.use('/api/d1', integrationRoutes)
 

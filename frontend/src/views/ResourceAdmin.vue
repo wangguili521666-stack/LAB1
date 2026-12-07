@@ -30,6 +30,24 @@ async function selectRoom(room){await run(async()=>{
   const data=await request(`/api/d2/classrooms/${room.id}/seats`)
   selected.value=detail;seats.value=data
 })}
+async function removeResource(item, isSeat) {
+  const label = isSeat ? `座位 ${item.seat_number}` : `教室 ${item.building} · ${item.room_number}（含全部座位）`
+  if (!window.confirm(`确认删除${label}？删除后无法在管理页面恢复。`)) return
+  await run(async () => {
+    await request(`/api/d2/${isSeat ? 'seats' : 'classrooms'}/${item.id}`, {method:'DELETE'})
+    success.value = `${label}已删除`
+    if (isSeat) {
+      seats.value = seats.value.filter(s => s.id !== item.id)
+      if (seatDraft.value?.id === item.id) seatDraft.value = null
+    } else {
+      if (selected.value?.id === item.id) { selected.value=null; seats.value=[]; seatDraft.value=null }
+      if (roomDraft.value?.id === item.id) roomDraft.value=null
+      rooms.value = rooms.value.filter(r => r.id !== item.id)
+      if (!rooms.value.length && page.value > 1) page.value--
+      await loadRooms()
+    }
+  })
+}
 function editRoom(room=null){
   seatDraft.value=null
   roomDraft.value=room ? {...room,equipment:{...room.equipment}} : {building:'',room_number:'',college_id:system.value?null:user.value.college_id,capacity:1,equipment:{projector:false},is_bookable_whole:false,open_time:'08:00',close_time:'22:00'}
@@ -77,7 +95,7 @@ onMounted(()=>run(async()=>{
           <label>教室状态<select v-model="filters.status"><option value="">全部状态</option><option v-for="(label,value) in statuses" :value="value" :key="value">{{label}}</option></select></label><button>查询</button>
         </form>
         <div class="table-wrap"><table><thead><tr><th>教室</th><th>学院</th><th>容量</th><th>开放时间</th><th>状态</th><th>操作</th></tr></thead><tbody>
-          <tr v-for="room in rooms" :key="room.id"><td>{{room.building}} · {{room.room_number}}</td><td>{{collegeName(room.college_id)}}</td><td>{{room.capacity}} 人</td><td>{{room.open_time.slice(0,5)}}–{{room.close_time.slice(0,5)}}</td><td>{{statuses[room.status]}}</td><td class="actions"><button @click="editRoom(room)">编辑教室</button><button @click="selectRoom(room)">管理座位</button></td></tr>
+          <tr v-for="room in rooms" :key="room.id"><td>{{room.building}} · {{room.room_number}}</td><td>{{collegeName(room.college_id)}}</td><td>{{room.capacity}} 人</td><td>{{room.open_time.slice(0,5)}}–{{room.close_time.slice(0,5)}}</td><td>{{statuses[room.status]}}</td><td class="actions"><button @click="editRoom(room)">编辑教室</button><button @click="selectRoom(room)">管理座位</button><button @click="removeResource(room, false)">删除教室</button></td></tr>
         </tbody></table></div><p v-if="!rooms.length && !busy">暂无符合条件的教室。</p>
         <div class="pagination"><button :disabled="page<=1" @click="run(async()=>{page--;await loadRooms()})">上一页</button><span>第 {{page}} 页 · 共 {{total}} 间教室</span><button :disabled="page*20>=total" @click="run(async()=>{page++;await loadRooms()})">下一页</button></div>
       </section>
@@ -95,7 +113,7 @@ onMounted(()=>run(async()=>{
       <section v-if="selected" class="card">
         <div class="section-head"><div><h2>{{selected.building}} · {{selected.room_number}} 的座位</h2><p>教室状态：{{statuses[selected.status]}} · 共 {{seats.length}} 个座位</p></div><div class="actions"><button @click="selectRoom(selected)">刷新座位</button><button @click="editSeat()">新增座位</button></div></div>
         <p v-if="selected.status!=='AVAILABLE'" class="hint">该教室当前不可预约，即使座位标为可用，也不会开放新预约。</p>
-        <div class="table-wrap"><table><thead><tr><th>座位编号</th><th>插座类型</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="seat in seats" :key="seat.id"><td>{{seat.seat_number}}</td><td>{{sockets[seat.socket_type]}}</td><td>{{statuses[seat.status]}}</td><td><button @click="editSeat(seat)">编辑座位</button></td></tr></tbody></table></div><p v-if="!seats.length">暂无座位，点击“新增座位”添加。</p>
+        <div class="table-wrap"><table><thead><tr><th>座位编号</th><th>插座类型</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="seat in seats" :key="seat.id"><td>{{seat.seat_number}}</td><td>{{sockets[seat.socket_type]}}</td><td>{{statuses[seat.status]}}</td><td><button @click="editSeat(seat)">编辑座位</button><button @click="removeResource(seat, true)">删除座位</button></td></tr></tbody></table></div><p v-if="!seats.length">暂无座位，点击“新增座位”添加。</p>
       </section>
       <section v-if="seatDraft && selected" class="card editor"><h2>{{seatDraft.id?'编辑座位':'新增座位'}} · {{selected.room_number}}</h2><form @submit.prevent="saveSeat"><div class="grid"><label>座位编号<input v-model="seatDraft.seat_number" required maxlength="20" placeholder="例如 A01"></label><label>插座类型<select v-model="seatDraft.socket_type"><option v-for="(label,value) in sockets" :key="value" :value="value">{{label}}</option></select></label><label v-if="seatDraft.id">座位状态<select v-model="seatDraft.status"><option v-for="(label,value) in statuses" :key="value" :value="value">{{label}}</option></select></label></div><p class="hint">座位所属教室不可更改。停止使用时可将状态设为“停用”。</p><div class="actions"><button>保存座位</button><button type="button" @click="seatDraft=null">取消</button></div></form></section>
     </fieldset>
