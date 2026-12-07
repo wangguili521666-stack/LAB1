@@ -124,7 +124,7 @@ test('空库迁移可重放，并发迁移受锁保护，学院无跨库外键',
   assert.equal((await request('/api/d2/health', { token: null })).status, 200)
 })
 
-test('D2-01/02：系统管理员新增教室，自习室管理员新增本学院座位，返回契约字段', async () => {
+test('D2-01/02：系统管理员新增教室，教室管理员新增本学院座位，返回契约字段', async () => {
   assert.deepEqual(Object.keys(ownRoom).sort(), ['id', 'building', 'room_number', 'college_id', 'capacity', 'equipment',
     'status', 'is_bookable_whole', 'open_time', 'close_time'].sort())
   assert.deepEqual(Object.keys(ownSeat).sort(), ['id', 'classroom_id', 'seat_number', 'socket_type', 'status'].sort())

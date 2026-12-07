@@ -21,7 +21,7 @@ async function loadPrivate(userId) {
   if (!user) return null
 
   const [roleRows] = await pool.query(
-    `SELECT r.role_code
+    `SELECT r.role_code, r.role_name
      FROM roles r JOIN user_roles ur ON ur.role_id = r.id
      WHERE ur.user_id = ?`,
     [userId]
@@ -35,6 +35,7 @@ async function loadPrivate(userId) {
     email: user.email,
     phone: user.phone,
     status: user.status,
+    role_names: Object.fromEntries(roleRows.map(r => [r.role_code, r.role_name])),
     roles: roleRows.map(r => r.role_code),
     permissions: await permissions(userId),
     created_at: toIso(user.created_at)

@@ -168,7 +168,7 @@ onMounted(async () => {
       <div>
         <p class="eyebrow">CLASSROOMS</p>
         <h1>教室申请</h1>
-        <p class="muted">查询可整间预约的教室，提交后由自习室管理员和系统管理员依次审批。</p>
+        <p class="muted">查询可整间预约的教室，提交后由教室管理员和系统管理员依次审批。</p>
       </div>
       <span class="page-stamp">两级审批 · 超时自动拒绝</span>
     </div>
