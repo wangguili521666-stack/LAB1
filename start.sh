@@ -34,6 +34,9 @@ for key in D1_D3_SERVICE_TOKEN M1_D3_SERVICE_TOKEN D1_M2_SERVICE_TOKEN D2_M1_SER
     printf '\n%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
   fi
 done
+if ! grep -q '^D1_ENABLE_DEMO_LOGINS=' .env; then
+  printf '\nD1_ENABLE_DEMO_LOGINS=true\n' >> .env
+fi
 docker compose config --quiet
 echo '正在构建并启动 MySQL、六个后端服务和前端，首次运行需要下载依赖…'
 if ! docker compose up -d --build --wait --wait-timeout 180 mysql d1 d2 d3 m1 m2 m3 frontend; then

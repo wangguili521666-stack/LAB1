@@ -51,6 +51,8 @@ services:
       DB_NAME: campus_d1
       DB_USER: d1_app
       DB_PASSWORD: ${D1_DB_PASSWORD:?请配置 D1_DB_PASSWORD}
+      D1_ENABLE_DEMO_LOGINS: ${D1_ENABLE_DEMO_LOGINS:-false}
+      D1_DEMO_ADMIN_PASSWORD: ${D1_DEMO_ADMIN_PASSWORD:-}
       DB_TIMEZONE: "+08:00"
       JWT_SECRET: ${D1_JWT_SECRET:?请先运行 ./start.sh 生成登录签名密钥}
       M1_BASE_URL: http://m1:3001
