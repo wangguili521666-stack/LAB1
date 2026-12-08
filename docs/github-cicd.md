@@ -4,11 +4,13 @@
 
 ## 流程
 
-任意push和pull_request运行quality：发布脚本行为测试、需求基线、变异验证、完整独立MySQL集成与前端构建。失败阻断后续bundle和staging。
+任意push和pull_request运行quality：发布脚本行为测试、需求基线、变异验证、完整独立MySQL集成与前端构建。失败阻断后续打包和 staging 部署。
 
-main通过后构建六后端与Nginx静态前端镜像，连同数据库镜像、Compose及初始化脚本形成一个发布包。版本为完整Git SHA、Actions run ID和attempt的组合。只允许干净已提交版本打包。staging自动下载同一run的包，校验SHA256后部署所有模块，迁移、种子、全服务健康检查均自动执行。
+main 通过测试后，Actions 将已提交的构建上下文、生产 Compose 配置、版本清单和初始化脚本归档。版本由 Git SHA、CI run ID 和 attempt 组成。staging 校验源码制品的 SHA256 和版本号，在 runner 解包，再通过 SSH 和 rsync 同步到 ECS 的独立临时目录。rsync 按内容与 current 比较，在服务器上硬链接相同文件。新版本中已删除的文件不会被带入。首次发布需传输全部构建输入。
 
-Production工作流手动选deploy并输入成功CI的run_id；环境要求负责人批准；按负责人明确批准，允许发起人手动审批。只接受main上的成功CI（含测试部署成功）制品，生产不重新构建。选rollback并填rollback_version可退回主机保留的版本，同样经过环境审批。应用回滚保留当前发布器，避免恢复旧版启动逻辑；只有正常部署才更新发布器。只有Schema指纹相同的版本允许自动回滚；不降级或清空业务库。
+ECS 使用自己的 Docker 缓存依次构建六个后端和 Nginx 静态前端。构建成功后启动 MySQL 和应用，沿用已有数据卷、迁移、种子与健康检查。独立的 staging 和 production 主机分别需要 Linux、SSH、rsync、flock、Python 3、Docker Engine、支持 up --wait 的 Compose v2，以及拉取基础镜像和 npm 依赖的网络。源码目录与 releases 应位于同一文件系统。
+
+Production 工作流手动选 deploy 并输入已成功部署 staging 的 main CI run_id，经 production 环境批准后，用同一份源码在生产 ECS 构建。两个环境的镜像分别构建，基础镜像使用可变标签，镜像摘要可能不同。切换流程后的首次生产晋级请选择新 CI 生成的 source 制品。选rollback并填rollback_version可退回主机保留的版本，同样经过环境审批。应用回滚保留当前发布器，避免恢复旧版启动逻辑；只有正常部署才更新发布器。只有Schema指纹相同的版本允许自动回滚；不降级或清空业务库。
 
 ## 合并与审批
 
@@ -28,7 +30,7 @@ main配置quality必需状态检查、与最新分支同步、至少1次批准�
 
 运行版本：访问应用的/version.json；服务器运行`bash /opt/lab1/server-release.sh status`同时检查成功版本记录和实际容器。成功发布和回滚记录写入deployments.jsonl。current指针只在全服务健康后更新；失败可能存在部分新容器，不能将旧指针理解为已自动恢复所有旧容器。
 
-服务器仅运行已构建镜像；MySQL不映射公网端口。运行密钥首次随机生成，后续保留共享.env，不随部署重置。旧镜像和版本保留以支持回滚，需定期安排磁盘保留策略。制品默认保留30天。当前应用回滚不等于数据库备份恢复。公开真实用户环境还应配置域名、TLS及容量监控。
+服务器构建并运行发布镜像。MySQL不映射公网端口。运行密钥首次随机生成，后续保留共享.env，不随部署重置。旧镜像和版本保留以支持回滚，需定期安排磁盘保留策略。制品默认保留30天。当前应用回滚不等于数据库备份恢复。公开真实用户环境还应配置域名、TLS及容量监控。
 
 ## 验证
 
@@ -38,7 +40,7 @@ main配置quality必需状态检查、与最新分支同步、至少1次批准�
 
 ## 逐步操作：生产发布
 
-1. 打开仓库 **Actions → CI**，找到 main 分支的运行，确认 quality、bundle、staging 都成功。PR 上 bundle/staging 显示 skipped 是分支条件所致，PR 的运行编号不能作为生产制品来源。
+1. 打开仓库 **Actions → CI**，找到 main 分支的运行，确认 quality、staging 都成功。PR 上 staging 显示 skipped 是分支条件所致，PR 的运行编号不能作为生产制品来源。
 2. 记录成功 CI 页面 URL 中 `/actions/runs/` 后的数字，即 `run_id`；不要填提交 SHA 或 job 编号。例如首版来源是 `41951589128`，仅作历史示例，日常应选择实际待发布的成功运行。
 3. 打开 **Actions → Production → Run workflow**，分支选 `main`，`action` 选 `deploy`，填入 `run_id`，`rollback_version` 留空。
 4. 进入新运行页面，等待 **Review deployments**，选中 `production`，核对版本后点击 **Approve and deploy**。这是生产部署审批，与 PR 的代码评审是两个独立步骤。
@@ -58,7 +60,7 @@ main配置quality必需状态检查、与最新分支同步、至少1次批准�
 
 | 位置 | 用途 |
 | --- | --- |
-| `/opt/lab1/releases/<完整版本>/` | 本版镜像包、Compose、版本信息和脚本 |
+| `/opt/lab1/releases/<完整版本>/` | 本版构建源码、Compose、版本信息和脚本 |
 | `/opt/lab1/shared/.env` | 保留的运行配置与秘密，不能提交或贴入日志 |
 | `/opt/lab1/current`、`previous` | 成功版本指针；不能单独证明所有正在运行的容器版本 |
 | `/opt/lab1/deployments.jsonl` | 成功部署、回滚及时间记录 |
@@ -83,4 +85,4 @@ Actions 按环境串行部署，服务器再用 flock 防止并发发布。正�
 
 ## 自动版本登记（候选变更，合并发布后生效）
 
-Production成功部署后运行 scripts/publish-release.py，创建 `prod-<完整发布编号>` Git tag 和 GitHub Release，并从仓库历史自动生成变更说明。目标SHA取自发布包，需再次核对成功main CI；不以工作流当前HEAD替代制品版本。重复执行不会移动tag或重复创建Release；已有同名tag指向其他对象时失败。回滚不创建新版本tag。登记失败不会自动撤销已经完成的部署，应检查实际版本后重试登记。
+Production成功部署后运行 scripts/publish-release.py，创建 `prod-<完整发布编号>` Git tag 和 GitHub Release，并从仓库历史自动生成变更说明。目标SHA取自源码制品，需再次核对成功main CI；不以工作流当前HEAD替代制品版本。重复执行不会移动tag或重复创建Release；已有同名tag指向其他对象时失败。回滚不创建新版本tag。登记失败不会自动撤销已经完成的部署，应检查实际版本后重试登记。

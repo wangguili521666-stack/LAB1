@@ -27,35 +27,23 @@ import json,sys
 assert json.load(open(sys.argv[1]))['schema']==json.load(open(sys.argv[2]))['schema'], 'Schema不同，禁止自动降级数据库；需要经过评审的前向兼容方案'
 PY
 elif [[ "$mode" == deploy ]]; then
-  archive=$(realpath "${2:?需要发布包}")
-  echo "[deploy] 正在校验发布包"
-  (cd "$(dirname "$archive")"; sha256sum -c "$(basename "$archive").sha256")
-  phase_done "发布包校验"
-  stage=$(mktemp -d "$ROOT/releases/.incoming.XXXXXX")
-  trap 'rm -rf "${stage:-}"' EXIT
-  # Validate each member before extracting it into the private staging directory.
-  # Stream once: getmembers() followed by extractall() decompresses large images twice.
-  echo "[deploy] 正在解压发布包"
-  python3 - "$archive" "$stage" <<'PY'
-import tarfile,sys,pathlib
-with tarfile.open(sys.argv[1],mode='r|gz') as t:
- for m in t:
-  p=pathlib.PurePosixPath(m.name)
-  if p.is_absolute() or '..' in p.parts or not (m.isfile() or m.isdir()):
-   raise ValueError('非法归档成员')
-  t.extract(m,sys.argv[2],filter='data')
-PY
-  phase_done "发布包解压"
-  target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release"])' "$stage/release.json")
+  stage=${2:?需要同步目录}
+  target=${3:?需要完整版本号}
   [[ "$target" =~ ^[a-f0-9]{40}-[a-z0-9]+-[0-9]+$ ]] || exit 2
+  [[ "$(dirname "$stage")" == "$ROOT/incoming" && "$(basename "$stage")" =~ ^sync\.[a-zA-Z0-9]+$ ]] || exit 2
+  python3 - "$stage/release.json" "$target" <<'PYTHON'
+import json,sys
+with open(sys.argv[1]) as f:
+    meta=json.load(f)
+if meta['release'] != sys.argv[2] or meta['release'] != f"{meta['revision']}-{meta['run']}-{meta['attempt']}":
+    sys.exit('发布编号不匹配')
+PYTHON
   next="$ROOT/releases/$target"
   if [[ -d "$next" ]]; then
     cmp "$stage/release.json" "$next/release.json"
-    rm -rf "$stage"
-  else mv "$stage" "$next"; fi
-  stage=''; trap - EXIT
+  fi
   if [[ ! -f "$ROOT/shared/.env" ]]; then
-    python3 - "$next/.env.example" "$ROOT/shared/.env" <<'PY'
+    python3 - "$stage/.env.example" "$ROOT/shared/.env" <<'PY'
 import sys,secrets,re,os
 s=open(sys.argv[1]).read()
 s=re.sub(r'^([A-Z][A-Z0-9_]*)=(.*)$',lambda m:m[1]+'='+secrets.token_hex(32) if any(x in m[1] for x in ['PASSWORD','TOKEN','SECRET']) else m[0],s,flags=re.M)
@@ -63,17 +51,18 @@ with open(sys.argv[2],'x') as f:f.write(s+'\nLAB1_PORT=80\n')
 os.chmod(sys.argv[2],0o600)
 PY
   fi
-  ln -sfn "$ROOT/shared/.env" "$next/.env"
-  # Non-secret init scripts must be readable by the MySQL container user.
-  chmod 755 "$next/db" "$next/db/init"
-  find "$next/db/init" -type f -exec chmod 644 {} +
-  images=(mysql:8.0)
-  for service in d1 d2 d3 m1 m2 m3 frontend; do images+=("lab1-$service:$target"); done
-  phase_done "发布目录准备"
-  echo "[deploy] 正在检查及加载镜像"
-  docker image inspect "${images[@]}" >/dev/null 2>&1 || docker load -i "$next/images.tar"
-  phase_done "镜像检查及加载"
-else echo '用法: server-release.sh deploy 包 | rollback 版本 | status'; exit 2; fi
+  if [[ ! -d "$next" ]]; then
+    ln -s "$ROOT/shared/.env" "$stage/.env"
+    compose "$stage" config --quiet
+    echo "[deploy] 正在 ECS 构建六个后端和前端镜像"
+    for service in d1 d2 d3 m1 m2 m3 frontend; do
+      compose "$stage" build "$service"
+    done
+    docker image inspect mysql:8.0 >/dev/null 2>&1 || docker pull mysql:8.0
+    phase_done "ECS 镜像构建"
+    mv "$stage" "$next"
+  fi
+else echo '用法: server-release.sh deploy 同步目录 版本 | rollback 版本 | status'; exit 2; fi
 compose "$next" config --quiet
 healthy=true
 phase_started=$SECONDS

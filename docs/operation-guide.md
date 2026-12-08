@@ -61,7 +61,7 @@ npm run build                 # 仅前端构建，不启动平台
 
 1. 功能分支提交并发起 PR；push 和 PR 都自动触发 quality。
 2. quality 通过后由有权限且非作者的 CODEOWNER 检查，选择 **Approve** 提交评审。仅 Comment 或分配 Copilot 不满足批准条件。
-3. 合并 main 后等待 CI 的 quality → bundle → staging 全部成功，自动部署全部模块。
+3. 合并 main 后等待 CI 的 quality（含源码打包） → staging（rsync 同步及 ECS 构建） 全部成功，自动部署全部模块。
 4. 测试环境验收通过后，按 [生产发布手册](github-cicd.md)选择该成功 CI 的 run_id，手动审批 production。
 5. 检查 `/version.json`、六模块健康接口和关键业务。上线失败不等于自动恢复旧版，应先检查容器和迁移状态。
 

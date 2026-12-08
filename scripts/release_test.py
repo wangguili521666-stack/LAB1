@@ -1,10 +1,10 @@
 """Exercise the real deployment script; Docker is a controlled external boundary."""
-import unittest,tempfile,pathlib,subprocess,os,json,tarfile,io,hashlib
+import unittest,tempfile,pathlib,subprocess,os,json
 SCRIPT=pathlib.Path(__file__).with_name('server-release.sh').resolve()
 class Releases(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(); self.root=pathlib.Path(self.tmp.name).resolve(); self.bin=self.root/'bin'; self.bin.mkdir()
-  for name,body in {'flock':'exit 0','docker':'echo "$*" >> "$LAB1_ROOT/docker.calls"; case " $* " in *" up "*) exit "${DOCKER_EXIT:-0}";; esac; exit 0'}.items():
+  for name,body in {'flock':'exit 0','docker':'echo "$*" >> "$LAB1_ROOT/docker.calls"; case " $* " in *" build "*) exit "${BUILD_EXIT:-0}";; *" up "*) exit "${DOCKER_EXIT:-0}";; esac; exit 0'}.items():
    p=self.bin/name;p.write_text('#!/bin/sh\n'+body+'\n');p.chmod(0o700)
   self.env={**os.environ,'LAB1_ROOT':str(self.root),'PATH':str(self.bin)+':'+os.environ['PATH']}
   (self.root/'shared').mkdir();(self.root/'shared/.env').write_text('')
@@ -31,41 +31,32 @@ class Releases(unittest.TestCase):
   result=self.run_script('rollback',b.name)
   self.assertEqual(result.returncode,0,result.stderr)
   self.assertEqual(controller.read_text(),'new controller')
- def archive(self, members):
-  archive=self.root/'release.tar.gz'
-  with tarfile.open(archive,'w:gz') as t:
-   for name,body,kind in members:
-    m=tarfile.TarInfo(name);m.type=kind
-    if kind==tarfile.REGTYPE:
-     m.size=len(body);t.addfile(m,io.BytesIO(body))
-    else:
-     m.linkname='outside';t.addfile(m)
-  digest=hashlib.sha256(archive.read_bytes()).hexdigest()
-  pathlib.Path(str(archive)+'.sha256').write_text(digest+'  '+archive.name+'\n')
-  return archive
- def test_streamed_deploy_extracts_and_records_success(self):
+ def synced(self):
   version='c'*40+'-1-1'
-  files={'release.json':json.dumps({'release':version,'schema':'same'}).encode(),
-         'compose.json':b'{}','server-release.sh':SCRIPT.read_bytes(),
-         'db/init/seed.sql':b'SELECT 1;', 'images.tar':b'image data'*10000}
-  archive=self.archive([(name,body,tarfile.REGTYPE) for name,body in files.items()])
-  result=self.run_script('deploy',str(archive))
+  stage=self.root/'incoming/sync.abc123'
+  stage.mkdir(parents=True)
+  (stage/'release.json').write_text(json.dumps(dict(release=version,revision='c'*40,run='1',attempt='1',schema='same')))
+  (stage/'compose.json').write_text('{}')
+  (stage/'server-release.sh').write_bytes(SCRIPT.read_bytes())
+  return stage,version
+ def test_deploy_builds_then_starts_services(self):
+  stage,version=self.synced()
+  result=self.run_script('deploy',str(stage),version)
   self.assertEqual(result.returncode,0,result.stderr)
-  next=self.root/'releases'/version
-  self.assertEqual((self.root/'current').resolve(),next)
-  for name,body in files.items():self.assertEqual((next/name).read_bytes(),body)
-  self.assertIn('发布包解压',result.stdout)
-  self.assertIn('服务 frontend 就绪',result.stdout)
- def test_unsafe_late_archive_member_cleans_stage_without_starting_services(self):
-  for name,kind in [('../escape',tarfile.REGTYPE),('/absolute',tarfile.REGTYPE),
-                    ('link',tarfile.SYMTYPE),('hardlink',tarfile.LNKTYPE),('pipe',tarfile.FIFOTYPE)]:
-   with self.subTest(name=name):
-    archive=self.archive([('safe',b'partial extraction',tarfile.REGTYPE),(name,b'bad',kind)])
-    result=self.run_script('deploy',str(archive))
-    self.assertNotEqual(result.returncode,0)
-    self.assertIn('非法归档成员',result.stderr)
-    self.assertEqual(list((self.root/'releases').iterdir()),[])
-    self.assertFalse((self.root/'docker.calls').exists())
-    self.assertFalse((self.root/'current').exists())
-    self.assertFalse((self.root/'releases'/'escape').exists())
+  calls=(self.root/'docker.calls').read_text()
+  self.assertLess(calls.index(' build frontend\n'),calls.index(' up '))
+  self.assertEqual((self.root/'current').resolve(),self.root/'releases'/version)
+  self.assertEqual((self.root/'current/.env').resolve(),self.root/'shared/.env')
+ def test_build_failure_keeps_previous_version_running(self):
+  previous=self.release('a');(self.root/'current').symlink_to(previous)
+  stage,version=self.synced();self.env['BUILD_EXIT']='1'
+  self.assertNotEqual(self.run_script('deploy',str(stage),version).returncode,0)
+  self.assertEqual((self.root/'current').resolve(),previous)
+  self.assertFalse((self.root/'releases'/version).exists())
+  self.assertNotIn(' up ',(self.root/'docker.calls').read_text())
+ def test_wrong_source_revision_is_rejected(self):
+  stage,_=self.synced()
+  result=self.run_script('deploy',str(stage),'d'*40+'-1-1')
+  self.assertNotEqual(result.returncode,0)
+  self.assertFalse((self.root/'docker.calls').exists())
 if __name__=='__main__':unittest.main()
