@@ -26,8 +26,8 @@ const filters = ref({
   roomNumber: '',
   classroomId: '',
   minCapacity: '',
-  start: defaultStart(),
-  end: defaultEnd(),
+  start: tomorrowAt(9),
+  end: tomorrowAt(11),
 })
 const searchTask = reactive(useTask())
 const applyTask = reactive(useTask())
@@ -41,16 +41,10 @@ const canApprove = computed(
   () => profile.value?.permissions?.some(p => ['classroom:approve_l1', 'classroom:approve_l2'].includes(p)) || roles.value.includes('SYSTEM_ADMIN'),
 )
 
-function defaultStart() {
+function tomorrowAt(hour) {
   const date = new Date()
   date.setDate(date.getDate() + 1)
-  date.setHours(9, 0, 0, 0)
-  return toLocalInput(date)
-}
-function defaultEnd() {
-  const date = new Date()
-  date.setDate(date.getDate() + 1)
-  date.setHours(11, 0, 0, 0)
+  date.setHours(hour, 0, 0, 0)
   return toLocalInput(date)
 }
 function toLocalInput(date) {

@@ -2,12 +2,14 @@
 import ClassroomPicker from '../components/ClassroomPicker.vue'
 import { ref, onMounted, computed } from "vue";
 import { request } from "../utils/request.js";
+import { useTask } from '../composables/useTask.js'
+
+const { pending: busy, error, success, run } = useTask()
+const message = computed(() => error.value || success.value)
 const types = ref([]),
   tickets = ref([]),
   detail = ref(null),
   progress = ref([]),
-  message = ref(""),
-  busy = ref(false),
   me = ref(null);
 const workers = ref([]), workerId = ref(''), workersReady = ref(false), workerError = ref('');
 function workerName(nickname, username) {
@@ -39,18 +41,6 @@ const form = ref({
 });
 const manager = () =>
   (me.value?.roles.includes("SYSTEM_ADMIN")||me.value?.permissions?.includes("repair:manage"));
-async function run(fn) {
-  if (busy.value) return;
-  busy.value = true;
-  message.value = "";
-  try {
-    await fn();
-  } catch (e) {
-    message.value = e.message;
-  } finally {
-    busy.value = false;
-  }
-}
 const view = ref('open'), page = ref(1), total = ref(0), loaded = ref(false);
 const pageSize = 20;
 const labels = {PENDING_ASSIGNMENT:'待派单', ASSIGNED:'待开工', IN_PROGRESS:'维修中',
@@ -87,9 +77,8 @@ async function create() {
     const body = { ...form.value };
     if (!body.classroom_id) delete body.classroom_id;
     await request("/api/m3/tickets", { method: "POST", body });
-    message.value = "报修已提交";
-    await load("open",1);
-  });
+    await load("open", 1);
+  }, "报修已提交");
 }
 async function act(action) {
   await run(async () => {

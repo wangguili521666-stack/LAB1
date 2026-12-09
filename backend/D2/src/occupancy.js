@@ -34,29 +34,32 @@ export async function loadResource(connection, type, resourceId, lock = false) {
 
 export async function availability(connection, resource, data, now, offset, { lock = false, excludeId = null } = {}) {
   const { parent, seat } = resource
-  let reason = null
-  if (parent.status === 'DISABLED') reason = 'CLASSROOM_DISABLED'
-  if (!reason) {
-    const [blocks] = await connection.query(`SELECT ticket_id FROM maintenance_blocks
-      WHERE classroom_id = ? AND active = 1${lock ? ' FOR UPDATE' : ''}`, [parent.id])
-    if (parent.status === 'MAINTENANCE' || blocks.length) reason = 'CLASSROOM_MAINTENANCE'
+  const result = (reason = null) => ({
+    resource_type: data.resource_type,
+    resource_id: data.resource_id,
+    classroom_id: String(parent.id),
+    available: reason === null,
+    reason,
+  })
+
+  if (parent.status === 'DISABLED') return result('CLASSROOM_DISABLED')
+  const [blocks] = await connection.query(`SELECT ticket_id FROM maintenance_blocks
+    WHERE classroom_id = ? AND active = 1${lock ? ' FOR UPDATE' : ''}`, [parent.id])
+  if (parent.status === 'MAINTENANCE' || blocks.length) return result('CLASSROOM_MAINTENANCE')
+  if (seat?.status === 'DISABLED') return result('SEAT_DISABLED')
+  if (seat?.status === 'MAINTENANCE') return result('SEAT_MAINTENANCE')
+  if (data.resource_type === 'CLASSROOM' && !parent.is_bookable_whole) return result('WHOLE_BOOKING_NOT_ALLOWED')
+  if (!withinOpeningHours(parent, data.start_time, data.end_time, offset)) return result('OUTSIDE_OPENING_HOURS')
+
+  const args = [parent.id, data.end_time, data.start_time, now]
+  let scope = ''
+  if (data.resource_type === 'SEAT') {
+    scope += " AND (resource_type = 'CLASSROOM' OR (resource_type = 'SEAT' AND resource_id = ?))"
+    args.push(data.resource_id)
   }
-  if (!reason && seat?.status === 'DISABLED') reason = 'SEAT_DISABLED'
-  if (!reason && seat?.status === 'MAINTENANCE') reason = 'SEAT_MAINTENANCE'
-  if (!reason && data.resource_type === 'CLASSROOM' && !parent.is_bookable_whole) reason = 'WHOLE_BOOKING_NOT_ALLOWED'
-  if (!reason && !withinOpeningHours(parent, data.start_time, data.end_time, offset)) reason = 'OUTSIDE_OPENING_HOURS'
-  if (!reason) {
-    const args = [parent.id, data.end_time, data.start_time, now]
-    let scope = ''
-    if (data.resource_type === 'SEAT') {
-      scope += " AND (resource_type = 'CLASSROOM' OR (resource_type = 'SEAT' AND resource_id = ?))"
-      args.push(data.resource_id)
-    }
-    if (excludeId !== null) { scope += ' AND id <> ?'; args.push(excludeId) }
-    const [rows] = await connection.query(`SELECT id FROM resource_reservations
-      WHERE classroom_id = ? AND start_time < ? AND end_time > ?
-      AND (status = 'CONFIRMED' OR (status = 'HELD' AND hold_expires_at > ?))${scope}${lock ? ' FOR UPDATE' : ''}`, args)
-    if (rows.length) reason = 'RESOURCE_CONFLICT'
-  }
-  return { resource_type: data.resource_type, resource_id: data.resource_id, classroom_id: String(parent.id), available: reason === null, reason }
+  if (excludeId !== null) { scope += ' AND id <> ?'; args.push(excludeId) }
+  const [rows] = await connection.query(`SELECT id FROM resource_reservations
+    WHERE classroom_id = ? AND start_time < ? AND end_time > ?
+    AND (status = 'CONFIRMED' OR (status = 'HELD' AND hold_expires_at > ?))${scope}${lock ? ' FOR UPDATE' : ''}`, args)
+  return result(rows.length ? 'RESOURCE_CONFLICT' : null)
 }
