@@ -61,10 +61,9 @@ function detail(row, approvals) {
   return { application: formatApplication(row), approvals: approvals || [] }
 }
 
-async function canView(userId, row) {
-  if (String(row.applicant_id) === String(userId)) return true
-  if (await hasPermission({ userId, permissionCode: 'classroom:approve_l1' })) return true
-  return hasPermission({ userId, permissionCode: 'classroom:approve_l2' })
+async function canApprove(userId) {
+  return (await hasPermission({ userId, permissionCode: LEVELS.PENDING_L1.permission })) ||
+    hasPermission({ userId, permissionCode: LEVELS.PENDING_L2.permission })
 }
 
 export async function searchClassrooms(query) {
@@ -205,7 +204,7 @@ export async function createApplication(userId, body, meta) {
 async function loadVisible(userId, id) {
   const row = await selectOne(getPool(), requireId(id, '申请'))
   if (!row) throw new HttpError(404, 'NOT_FOUND', '申请不存在')
-  if (!(await canView(userId, row))) throw new HttpError(403, 'FORBIDDEN', '无权查看该申请')
+  if (String(row.applicant_id) !== String(userId) && !(await canApprove(userId))) throw new HttpError(403, 'FORBIDDEN', '无权查看该申请')
   return row
 }
 
@@ -249,28 +248,21 @@ export async function listMine(userId, query) {
 }
 
 export async function listAdmin(userId, query) {
-  const allowed =
-    (await hasPermission({ userId, permissionCode: 'classroom:approve_l1' })) ||
-    (await hasPermission({ userId, permissionCode: 'classroom:approve_l2' }))
-  if (!allowed) throw new HttpError(403, 'FORBIDDEN', '无权查看全部申请')
+  if (!(await canApprove(userId))) throw new HttpError(403, 'FORBIDDEN', '无权查看全部申请')
 
   const page = readPage(query)
   const clauses = []
   const params = []
-  const status = optionalStatus(query.status)
-  const classroomId = optionalId(query.classroom_id, '教室')
-  const applicantId = optionalId(query.applicant_id, '申请人')
-  if (status) {
-    clauses.push('status = ?')
-    params.push(status)
+  const filters = {
+    status: optionalStatus(query.status),
+    classroom_id: optionalId(query.classroom_id, '教室'),
+    applicant_id: optionalId(query.applicant_id, '申请人'),
   }
-  if (classroomId) {
-    clauses.push('classroom_id = ?')
-    params.push(classroomId)
-  }
-  if (applicantId) {
-    clauses.push('applicant_id = ?')
-    params.push(applicantId)
+  for (const [column, value] of Object.entries(filters)) {
+    if (value) {
+      clauses.push(`${column} = ?`)
+      params.push(value)
+    }
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
   return pageApplications(where, params, page, 'id DESC')
@@ -316,10 +308,9 @@ async function withLocked(id, work) {
   const conn = await getPool().getConnection()
   try {
     await conn.beginTransaction()
-    const row = await selectOne(conn, id)
+    const [[row]] = await conn.query('SELECT * FROM classroom_applications WHERE id = ? FOR UPDATE', [id])
     if (!row) throw new HttpError(404, 'NOT_FOUND', '申请不存在')
-    const [locked] = await conn.query('SELECT * FROM classroom_applications WHERE id = ? FOR UPDATE', [id])
-    const result = await work(conn, locked[0])
+    const result = await work(conn, row)
     await conn.commit()
     return result
   } catch (err) {
@@ -380,13 +371,6 @@ export async function decide(userId, id, decision, comment, meta) {
 
 export async function cancelApplication(userId, id, meta) {
   const applicationId = requireId(id, '申请')
-  const current = await selectOne(getPool(), applicationId)
-  if (!current) throw new HttpError(404, 'NOT_FOUND', '申请不存在')
-  if (String(current.applicant_id) !== String(userId)) throw new HttpError(403, 'FORBIDDEN', '只能撤销自己的申请')
-  if (current.status !== 'PENDING_L1' && current.status !== 'PENDING_L2') {
-    throw new HttpError(409, 'INVALID_STATE', '当前状态不可撤销')
-  }
-
   await withLocked(applicationId, async (conn, row) => {
     if (String(row.applicant_id) !== String(userId)) throw new HttpError(403, 'FORBIDDEN', '只能撤销自己的申请')
     if (row.status !== 'PENDING_L1' && row.status !== 'PENDING_L2') {
@@ -420,7 +404,7 @@ export async function expireOverdue() {
 
 async function expireOne(id, now) {
   try {
-    const changed = await withLocked(id, async (conn, row) => {
+    return await withLocked(id, async (conn, row) => {
       if (!['PENDING_L1', 'PENDING_L2'].includes(row.status) || String(row.approval_deadline) > now) return false
       await ensureReleased(row.reservation_id, 'EXPIRED')
       await conn.query(
@@ -430,7 +414,6 @@ async function expireOne(id, now) {
       await writeLog({ userId: null, action: 'APPLICATION_EXPIRE', targetId: id, result: 'SUCCESS' }, conn)
       return true
     })
-    return changed
   } catch (err) {
     console.error(`申请 ${id} 超时处理失败：`, err.message)
     return false
