@@ -30,3 +30,4 @@
 | 修改表结构或初始数据 | [数据库演进](docs/database-evolution.md) |
 | 验证代码（Node.js 22+） | `npm test` 快速检查，`npm run test:all` 完整隔离测试；[测试说明](docs/testing.md) |
 | 部署或回滚 | [GitHub CI/CD](docs/github-cicd.md) · [交付验收记录](docs/github-cicd-validation.md) |
+123
